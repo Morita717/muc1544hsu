@@ -764,7 +764,7 @@
   function getGeminiConfig() {
     return {
       apiKey: (localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || "").trim(),
-      model: localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || "gemini-2.5-flash"
+      model: localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || "auto"
     };
   }
 
@@ -860,10 +860,52 @@
     }
   }
 
-  async function callGeminiJSON(promptText) {
-    const { apiKey, model } = getGeminiConfig();
-    if (!apiKey) throw new Error("NO_API_KEY");
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  async function fetchAvailableGeminiModels(apiKey) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url);
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+    }
+    const data = await res.json();
+    const models = (data.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+      .map((m) => (m.name || "").replace(/^models\//, ""))
+      .filter((name) => name.includes("gemini") && !name.includes("embedding") && !name.includes("tts") && !name.includes("image"));
+    // 優先排序：flash 最新版排最前面
+    models.sort((a, b) => {
+      const score = (n) => (n.includes("flash") ? 10 : 0) + (n.includes("lite") ? -1 : 0) + (n.includes("preview") ? -2 : 0);
+      return score(b) - score(a) || b.localeCompare(a);
+    });
+    return models;
+  }
+
+  function populateGeminiModelSelect(models, selectedModel) {
+    const sel = document.getElementById("geminiModelSelect");
+    if (!sel || !models.length) return;
+    sel.innerHTML = `<option value="auto">自動偵測此金鑰最新可用模型（推薦）</option>` +
+      models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join("");
+    if (selectedModel && models.includes(selectedModel)) {
+      sel.value = selectedModel;
+    } else {
+      sel.value = models[0];
+    }
+  }
+
+  async function resolveWorkingGeminiModel(apiKey, preferredModel) {
+    if (preferredModel && preferredModel !== "auto") return preferredModel;
+    const models = await fetchAvailableGeminiModels(apiKey);
+    if (!models.length) throw new Error("此 API Key 找不到可用的 Gemini generateContent 模型");
+    populateGeminiModelSelect(models, models[0]);
+    localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, models[0]);
+    return models[0];
+  }
+
+  async function callGeminiJSON(promptText, _retried = false) {
+    const cfg = getGeminiConfig();
+    if (!cfg.apiKey) throw new Error("NO_API_KEY");
+    const model = await resolveWorkingGeminiModel(cfg.apiKey, cfg.model);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -874,7 +916,12 @@
     });
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 120)}`);
+      // 若指定模型 404（例如舊版模型下架），自動重新偵測並重試一次
+      if (res.status === 404 && !_retried) {
+        localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, "auto");
+        return callGeminiJSON(promptText, true);
+      }
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
     }
     const data = await res.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
@@ -901,10 +948,18 @@
       updateGeminiStatusUI("offline", t("geminiStatusOffline"));
       return;
     }
-    updateGeminiStatusUI("offline", "正在測試 Gemini 連線…");
+    updateGeminiStatusUI("offline", "正在偵測此金鑰可用的 Gemini 模型…");
     try {
+      const models = await fetchAvailableGeminiModels(cfg.apiKey);
+      if (!models.length) {
+        throw new Error("找不到支援 generateContent 的 Gemini 模型");
+      }
+      const chosen = (cfg.model !== "auto" && models.includes(cfg.model)) ? cfg.model : models[0];
+      populateGeminiModelSelect(models, chosen);
+      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, chosen);
+
       await callGeminiJSON('Return strictly JSON: {"ok": true}');
-      updateGeminiStatusUI("online", `✔ 已連線至 Gemini (${cfg.model})，可啟用 AI 口說評分與動態出題！`);
+      updateGeminiStatusUI("online", `✔ 已自動連線至 ${chosen}（共偵測到 ${models.length} 個可用模型），可啟用 AI 口說評分與動態出題！`);
     } catch (err) {
       updateGeminiStatusUI("error", `✘ 連線失敗：${err.message}`);
     }
