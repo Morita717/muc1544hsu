@@ -283,10 +283,9 @@
                 <input type="checkbox" id="optIncludeSpeaking" checked>
                 <span data-i18n="optIncludeSpeaking">包含日語口說 Can-Do 實測（推薦・使結果更貼近正式 CEFR）</span>
               </label>
-              <label class="config-check">
-                <input type="checkbox" id="optUseGeminiQuestions">
-                <span data-i18n="optUseGeminiQuestions">嘗試透過 Gemini 動態從網路／AI 生成全新亂序題目（需已設定 API Key）</span>
-              </label>
+              <p class="muted" style="margin: 0.15rem 0 0; font-size: 0.86rem;">
+                ※ 出題規則：<strong><code>@me.mcu.edu.tw</code></strong> 帳號自動由 <strong>Gemma 4 AI 生成全部題目</strong>（標記「AI生成」）；其他信箱帳號使用 <strong>本地題目</strong>（標記「本地題目」）。
+              </p>
             </div>
 
             <div class="quiz-specs">
@@ -452,11 +451,14 @@
             </div>
           </div>
 
-          <!-- 歷史測驗紀錄表格（目前登入學生） -->
+          <!-- 歷史測驗紀錄表格（本地＋Firebase 雲端雙重保存） -->
           <div class="card history-card no-print">
             <div class="history-header">
-              <h3 data-i18n="historyTitle">個人歷史測驗紀錄（本地保存）</h3>
-              <button type="button" id="clearMyHistoryBtn" class="btn btn-ghost btn-sm" data-i18n="btnClearHistory">清除個人紀錄</button>
+              <h3 data-i18n="historyTitle">個人歷史測驗紀錄（本地＋Firebase 雲端雙重保存）</h3>
+              <div class="student-actions">
+                <button type="button" id="syncMyHistoryBtn" class="btn btn-outline btn-sm">同步 / 上傳至 Firebase</button>
+                <button type="button" id="clearMyHistoryBtn" class="btn btn-ghost btn-sm" data-i18n="btnClearHistory">清除個人紀錄</button>
+              </div>
             </div>
             <div class="table-wrap">
               <table class="history-table">
@@ -467,6 +469,7 @@
                     <th data-i18n="thScore">筆試答對 / 加權</th>
                     <th data-i18n="thSpeakScore">口說 Can-Do</th>
                     <th data-i18n="thDetail">各級答對 (A1→C2)</th>
+                    <th>同步狀態</th>
                   </tr>
                 </thead>
                 <tbody id="historyTableBody"></tbody>
@@ -508,7 +511,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.3" defer></script>
-  <script src="app.js?v=3.3" defer></script>
+  <script src="firebase-config.js?v=3.5" defer></script>
+  <script src="app.js?v=3.5" defer></script>
 </body>
 </html>

@@ -181,7 +181,7 @@
       breakdownTitle: "A1–C2 各級別答對率分析（筆試受容能力）",
       speakingResultTitle: "日語口說 Can-Do 四維度評分明細",
       reviewTitle: "逐題作答回顧與解析",
-      historyTitle: "個人歷史測驗紀錄（本地保存）",
+      historyTitle: "個人歷史測驗紀錄（本地＋Firebase 雲端雙重保存）",
       btnClearHistory: "清除個人紀錄",
       thDate: "測驗日期時間",
       thLevel: "評定細分級",
@@ -351,7 +351,7 @@
       breakdownTitle: "A1–C2 レベル別正答率分析（筆記受容能力）",
       speakingResultTitle: "日本語口頭 Can-Do 4観点採点結果",
       reviewTitle: "問題別の解答振り返りと解説",
-      historyTitle: "個人の受験履歴（ローカル保存）",
+      historyTitle: "個人の受験履歴（ローカル＋Firebase クラウド二重保存）",
       btnClearHistory: "自分の履歴を削除",
       thDate: "受験日時",
       thLevel: "判定細分級",
@@ -984,19 +984,82 @@
   }
 
   async function syncAssessmentToFirestore(userRecord, recObj) {
-    if (!fb.enabled || !fb.db || !fb.currentUid) return;
+    if (!fb.enabled || !fb.db || !fb.currentUid) return false;
     try {
-      await fb.db.collection("assessments").doc(recObj.reportId).set({
+      const payload = {
         ...recObj,
+        syncedToCloud: true,
         uid: fb.currentUid,
         email: userRecord.username,
         displayName: userRecord.displayName,
         authType: userRecord.authType || "Firebase",
         background: userRecord.background || "",
-        createdAt: new Date().toISOString()
-      });
+        createdAt: recObj.createdAt || new Date().toISOString()
+      };
+      await fb.db.collection("assessments").doc(recObj.reportId).set(payload, { merge: true });
+      // 回寫本地同步狀態為已上傳
+      const users = loadUsers();
+      const key = String(userRecord.username || "").toLowerCase();
+      if (users[key] && Array.isArray(users[key].history)) {
+        const idx = users[key].history.findIndex((h) => h.reportId === recObj.reportId);
+        if (idx !== -1) {
+          users[key].history[idx].syncedToCloud = true;
+          saveUsers(users);
+          renderHistoryTable(users[key].history);
+        }
+      }
+      return true;
     } catch (err) {
       console.warn("Firestore assessment save error:", err);
+      return false;
+    }
+  }
+
+  async function syncCurrentUserHistoryBidirectional() {
+    if (!fb.enabled || !fb.db || !fb.currentUid || !state.currentUser) {
+      alert("請先登入 Firebase 帳號後再進行雲端同步。");
+      return;
+    }
+    showLoading("同步測驗紀錄中", "正在將本地紀錄上傳並與 Firebase Firestore 雙向合併…", 45);
+    try {
+      const users = loadUsers();
+      const userRec = users[state.currentUser];
+      if (!userRec) return;
+
+      // 1. 先上傳尚未同步至雲端的本地紀錄
+      const localList = Array.isArray(userRec.history) ? userRec.history : [];
+      let uploaded = 0;
+      for (const h of localList) {
+        if (!h.reportId) continue;
+        if (!h.syncedToCloud) {
+          const ok = await syncAssessmentToFirestore(userRec, h);
+          if (ok) uploaded += 1;
+        }
+      }
+
+      // 2. 從 Firestore 拉取該學生的所有紀錄並與本地合併
+      updateLoading("正在讀取 Firebase 雲端歷史紀錄…", 80);
+      const snap = await fb.db.collection("assessments").where("uid", "==", fb.currentUid).get();
+      const latestUsers = loadUsers();
+      const current = latestUsers[state.currentUser];
+      const byId = new Map();
+      (current.history || []).forEach((h) => { if (h.reportId) byId.set(h.reportId, h); });
+      snap.forEach((doc) => {
+        const d = doc.data();
+        if (d.reportId) byId.set(d.reportId, { ...d, syncedToCloud: true });
+      });
+      const merged = Array.from(byId.values()).sort((a, b) =>
+        String(b.createdAt || b.dateStr || "").localeCompare(String(a.createdAt || a.dateStr || ""))
+      );
+      current.history = merged;
+      saveUsers(latestUsers);
+      renderAuthOrDashboard();
+      updateLoading(`同步完成！（新上傳 ${uploaded} 筆，共 ${merged.length} 筆）`, 100);
+      await sleep(450);
+    } catch (err) {
+      alert(`雲端同步失敗：${err.message}`);
+    } finally {
+      hideLoading();
     }
   }
 
@@ -1417,16 +1480,16 @@
 
   async function tryGenerateGeminiQuestions() {
     if (!isCurrentUserAllowedForAI()) {
-      throw new Error(`僅限 @${REQUIRED_AI_DOMAIN} 學校信箱可呼叫 AI 動態出題`);
+      throw new Error(`僅限 @${REQUIRED_AI_DOMAIN} 學校信箱可呼叫 Gemma 4 AI 生成題目`);
     }
-    const data = await callBackendAPI("/api/ai/generate-questions", {});
+    const data = await callBackendAPI("/api/ai/generate-questions", { countPerLevel: 2 });
     const arr = data.questions;
     if (!Array.isArray(arr) || arr.length < 6) throw new Error("Invalid AI question format");
-    return arr.slice(0, 6).map((q, i) => {
+    return arr.map((q, i) => {
       const pairs = shuffleArray(q.options.map((text, idx) => ({ text, isCorrect: idx === Number(q.answer) })));
       return {
         id: `AI-${Date.now()}-${i}`,
-        level: LEVEL_ORDER.includes(q.level) ? q.level : LEVEL_ORDER[i],
+        level: LEVEL_ORDER.includes(q.level) ? q.level : LEVEL_ORDER[i % 6],
         source: "ai",
         skill: { "zh-TW": q.skillZh || "AI 綜合", ja: q.skillJa || "AI 総合" },
         canDo: { "zh-TW": q.canDoZh || "Can-Do 動態題", ja: q.canDoJa || "Can-Do 動的課題" },
@@ -1875,18 +1938,22 @@
   function renderHistoryTable(history) {
     const tbody = document.getElementById("historyTableBody");
     if (!history.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="muted">${escapeHtml(t("noHistory"))}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">${escapeHtml(t("noHistory"))}</td></tr>`;
       return;
     }
     tbody.innerHTML = history.map((rec) => {
       const detailStr = LEVEL_ORDER.map((lvl) => `${lvl}:${rec.byLevel?.[lvl] ?? 0}/${rec.totalByLevel?.[lvl] ?? 3}`).join(" ");
       const speakText = rec.speaking ? `${rec.speaking.total}/20 (${rec.speaking.estimatedLevel})` : "—";
+      const syncBadge = rec.syncedToCloud
+        ? `<span class="status-ok" style="font-weight:700;">✔ 雲端＋本地</span>`
+        : `<span class="muted">⏳ 僅本地（待同步）</span>`;
       return `<tr>
         <td>${escapeHtml(rec.dateStr)}</td>
         <td><span class="level-tag-sm">${escapeHtml(rec.subLevel || rec.level)}</span></td>
         <td>${rec.correct}/${rec.total} (${rec.weightedPct ?? rec.pct}%)</td>
         <td>${escapeHtml(speakText)}</td>
         <td><code>${escapeHtml(detailStr)}</code></td>
+        <td>${syncBadge}</td>
       </tr>`;
     }).join("");
   }
@@ -1900,63 +1967,57 @@
 
   async function startQuiz() {
     const prepEl = document.getElementById("quizPrepareStatus");
-    const useAI = document.getElementById("optUseGeminiQuestions").checked;
     state.quiz.includeSpeaking = document.getElementById("optIncludeSpeaking").checked;
     const isJa = state.lang === "ja";
     const startBtn = document.getElementById("startQuizBtn");
     const retakeBtn = document.getElementById("retakeQuizBtn");
+    const allowedAI = isCurrentUserAllowedForAI();
     if (startBtn) startBtn.disabled = true;
     if (retakeBtn) retakeBtn.disabled = true;
 
-    showLoading(
-      isJa ? "新しいシャッフルテストを準備中…" : "正在準備全新亂序測驗…",
-      isJa ? "コア問題バンクを読み込んでいます…" : "正在載入 30 題擴充核心題庫…",
-      18
-    );
-
     let questions = [];
-    try {
-      await sleep(220);
-      questions = buildShuffledCuratedQuiz();
-      updateLoading(
-        isJa ? "A1〜C2 から層化ランダム抽出しています…" : "正在進行 A1–C2 分層隨機抽題…",
-        42
-      );
+    let questionSourceLabel = allowedAI ? "AI生成" : "本地題目";
 
-      if (useAI && getGeminiConfig().apiKey) {
-        const tag = getGeminiConfig().provider === "mercury" ? "Mercury AI" : "Gemini AI";
-        prepEl.hidden = false;
-        prepEl.textContent = `正在向 ${tag} 請求動態新題…`;
-        updateLoading(
-          isJa ? `${tag} で新しい問題を生成しています…` : `正在呼叫 ${tag} 動態生成全新日語題目…`,
-          62
+    try {
+      if (allowedAI) {
+        // @me.mcu.edu.tw 使用者：100% 由後端 Gemma 4 生成題目，不使用本地題目
+        showLoading(
+          isJa ? "Gemma 4 AI で新規問題を生成中…" : "正在由 Gemma 4 AI 生成全新測驗題目…",
+          isJa ? "A1〜C2 の各レベル問題を生成しています（@me.mcu.edu.tw 専用）…" : "正在透過後端 Gemma 4 生成 A1–C2 全部 12 題（@me.mcu.edu.tw 專屬）…",
+          32
         );
+        prepEl.hidden = false;
+        prepEl.textContent = "正在呼叫 Gemma 4 AI 生成全部題目…";
         try {
           const aiQs = await tryGenerateGeminiQuestions();
-          // 將 6 題 AI 動態新題與 12 題核心亂序題混合（總共 18 題，保留學術校準基準）
-          const curatedKeep = [];
-          for (const lvl of LEVEL_ORDER) {
-            curatedKeep.push(...questions.filter((q) => q.level === lvl).slice(0, 2));
-          }
-          questions = shuffleArray([...curatedKeep, ...aiQs]);
-          prepEl.textContent = `✔ 已成功混入 6 題 ${tag} 動態新題並完成亂序洗牌！`;
+          questions = shuffleArray(aiQs);
+          updateLoading("AI 題目生成完成，正在亂序洗牌…", 88);
+          await sleep(240);
+          prepEl.textContent = `✔ 已由 Gemma 4 生成全部 ${questions.length} 題（標記：AI生成）！`;
         } catch (err) {
-          prepEl.textContent = `（${tag} 動態出題失敗，已改用核心擴充題庫亂序抽題：${err.message}）`;
+          prepEl.textContent = `✘ Gemma 4 生成題目失敗：${err.message}`;
+          alert(`Gemma 4 AI 生成題目失敗：${err.message}\n\n請確認本機/雲端後端伺服器已啟動且 .env 金鑰正確。`);
+          return;
         }
       } else {
-        prepEl.hidden = true;
-        await sleep(220);
+        // 非 @me.mcu.edu.tw 使用者：使用本地題目並明確標記「本地題目」
+        showLoading(
+          isJa ? "ローカル問題バンクを準備中…" : "正在準備本地測驗題目…",
+          isJa ? "A1〜C2 から層化ランダム抽出しています…" : "目前帳號非 @me.mcu.edu.tw，正在抽取本地題目…",
+          30
+        );
+        await sleep(240);
+        questions = buildShuffledCuratedQuiz().map((q) => ({ ...q, source: "local" }));
+        prepEl.hidden = false;
+        prepEl.textContent = `目前帳號非 @${REQUIRED_AI_DOMAIN}，本次測驗使用「本地題目」（共 ${questions.length} 題）。`;
+        updateLoading("正在洗牌題目順序與選項位置…", 82);
+        await sleep(240);
       }
-
-      updateLoading(
-        isJa ? "問題順と選択肢をシャッフルしています…" : "正在洗牌題目順序與選項位置…",
-        85
-      );
-      await sleep(240);
 
       state.quiz.active = true;
       state.quiz.index = 0;
       state.quiz.questions = questions;
+      state.quiz.questionSourceLabel = questionSourceLabel;
       state.quiz.answers = new Array(questions.length).fill(null);
       state.quiz.writtenEval = null;
       state.lastResult = null;
@@ -1968,7 +2029,7 @@
       renderCurrentQuestion();
 
       updateLoading(isJa ? "準備完了！第1問へ移動します" : "準備完成！即將進入第 1 題", 100);
-      await sleep(220);
+      await sleep(200);
     } finally {
       hideLoading();
       if (startBtn) startBtn.disabled = false;
@@ -1985,7 +2046,7 @@
 
     document.getElementById("quizCounter").textContent = I18N[state.lang].questionCounter(state.quiz.index + 1, total);
     document.getElementById("quizLevelBadge").textContent = q.level;
-    document.getElementById("quizSourceBadge").textContent = q.source === "ai" ? "Gemini 動態題" : "核心校正題庫";
+    document.getElementById("quizSourceBadge").textContent = q.source === "ai" ? "AI生成" : "本地題目";
     document.getElementById("quizSkillBadge").textContent = q.skill[state.lang];
     document.getElementById("quizProgressBar").style.width = `${Math.round(((state.quiz.index + 1) / total) * 100)}%`;
     document.getElementById("quizCanDo").textContent = q.canDo[state.lang];
@@ -2033,6 +2094,7 @@
         dateStr: result.dateStr,
         subLevel: result.subLevel,
         level: result.majorLevel,
+        questionSource: state.quiz.questionSourceLabel || "本地題目",
         correct: result.written.totalCorrect,
         total: result.written.total,
         pct: result.written.rawPct,
@@ -2127,7 +2189,7 @@
       const ok = userAns === q.answer;
       return `<article class="review-item ${ok ? "" : "wrong"}">
         <div class="review-head">
-          <span>Q${idx + 1} · [${q.level}] ${escapeHtml(q.skill[state.lang])} (${q.source === "ai" ? "Gemini" : "核心"})</span>
+          <span>Q${idx + 1} · [${q.level}] ${escapeHtml(q.skill[state.lang])} (${q.source === "ai" ? "AI生成" : "本地題目"})</span>
           <span class="${ok ? "status-ok" : "status-no"}">${ok ? t("correctBadge") : t("wrongBadge")}</span>
         </div>
         <p class="review-q" lang="ja">${escapeHtml(q.prompt)}</p>
@@ -2484,6 +2546,10 @@
         testGeminiConnection();
       });
     }
+
+    // 手動雙向同步個人紀錄（本地 ↔ Firebase）
+    const syncMyBtn = document.getElementById("syncMyHistoryBtn");
+    if (syncMyBtn) syncMyBtn.addEventListener("click", syncCurrentUserHistoryBidirectional);
 
     // 清除個人紀錄
     document.getElementById("clearMyHistoryBtn").addEventListener("click", () => {
