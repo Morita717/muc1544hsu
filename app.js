@@ -842,6 +842,200 @@
   }
 
   /* ------------------------------------------------------------------------
+     6B. Firebase Auth + Cloud Firestore 整合層（雙模式：有設定即雲端同步）
+     ------------------------------------------------------------------------ */
+  const fb = {
+    enabled: false,
+    auth: null,
+    db: null,
+    currentUid: null
+  };
+
+  function getActiveFirebaseConfig() {
+    // 優先讀取教師設定面板貼上的 JSON，其次讀取 firebase-config.js
+    const saved = localStorage.getItem("jp_cefr_firebase_cfg_v2");
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.apiKey && parsed.projectId) return parsed;
+      } catch { /* ignore invalid json */ }
+    }
+    if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && window.FIREBASE_CONFIG.projectId) {
+      return window.FIREBASE_CONFIG;
+    }
+    return null;
+  }
+
+  function updateFirebaseBadge(status, text) {
+    const el = document.getElementById("firebaseStatusBadge");
+    if (!el) return;
+    el.className = `gemini-status ${status}`;
+    el.textContent = text;
+  }
+
+  function initFirebase() {
+    const cfg = getActiveFirebaseConfig();
+    const gBtn = document.getElementById("firebaseGoogleLoginBtn");
+    if (!cfg || !window.firebase) {
+      fb.enabled = false;
+      if (gBtn) gBtn.hidden = true;
+      updateFirebaseBadge("offline", "Firebase：尚未設定（目前使用本機 localStorage 模式）");
+      return;
+    }
+    try {
+      const app = window.firebase.apps && window.firebase.apps.length
+        ? window.firebase.app()
+        : window.firebase.initializeApp(cfg);
+      fb.auth = app.auth();
+      fb.db = app.firestore();
+      fb.enabled = true;
+      if (gBtn) gBtn.hidden = false;
+      updateFirebaseBadge("online", `✔ Firebase 已連線（專案：${cfg.projectId}），登入與測驗成績將同步雲端資料庫。`);
+
+      fb.auth.onAuthStateChanged(async (user) => {
+        if (!user) {
+          fb.currentUid = null;
+          return;
+        }
+        fb.currentUid = user.uid;
+        const email = user.email || user.uid;
+        const key = email.toLowerCase();
+        const users = loadUsers();
+        if (!users[key]) {
+          users[key] = {
+            uid: user.uid,
+            username: email,
+            displayName: user.displayName || email.split("@")[0],
+            authType: user.providerData?.[0]?.providerId === "google.com" ? "Firebase Google" : "Firebase Email",
+            background: "3to5",
+            createdAt: new Date().toISOString(),
+            history: []
+          };
+          saveUsers(users);
+        }
+        state.currentUser = key;
+        localStorage.setItem(STORAGE_KEYS.SESSION, key);
+        // 從 Firestore 同步該學生歷史紀錄
+        try {
+          const snap = await fb.db.collection("assessments").where("uid", "==", user.uid).get();
+          const cloudHist = [];
+          snap.forEach((doc) => cloudHist.push(doc.data()));
+          if (cloudHist.length) {
+            cloudHist.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+            const latestUsers = loadUsers();
+            if (latestUsers[key]) {
+              latestUsers[key].history = cloudHist;
+              saveUsers(latestUsers);
+            }
+          }
+        } catch (err) {
+          console.warn("Firestore read user history failed:", err);
+        }
+        renderAuthOrDashboard();
+      });
+    } catch (err) {
+      fb.enabled = false;
+      if (gBtn) gBtn.hidden = true;
+      updateFirebaseBadge("error", `✘ Firebase 初始化失敗：${err.message}`);
+    }
+  }
+
+  async function firebaseSignInWithGoogle() {
+    if (!fb.enabled || !fb.auth) {
+      alert("尚未設定 Firebase，請先在 firebase-config.js 或「教師管理 → 系統設定」填入設定。");
+      return;
+    }
+    showLoading("Google 帳號登入中", "正在開啟 Google 授權視窗…", 40);
+    try {
+      const provider = new window.firebase.auth.GoogleAuthProvider();
+      const cred = await fb.auth.signInWithPopup(provider);
+      const user = cred.user;
+      if (!isEmailAllowedByDomain(user.email || "")) {
+        await fb.auth.signOut();
+        alert(I18N[state.lang].errDomain(loadSettings().allowedDomains));
+        return;
+      }
+      await syncUserProfileToFirestore(user.uid, {
+        uid: user.uid,
+        username: user.email,
+        displayName: user.displayName || user.email.split("@")[0],
+        authType: "Firebase Google",
+        background: "3to5"
+      });
+      resetQuizPanelsToIntro();
+      renderAuthOrDashboard();
+    } catch (err) {
+      alert(`Google 登入失敗：${err.message}`);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  async function syncUserProfileToFirestore(uid, profile) {
+    if (!fb.enabled || !fb.db || !uid) return;
+    try {
+      await fb.db.collection("users").doc(uid).set({
+        ...profile,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+    } catch (err) {
+      console.warn("Firestore user profile sync error:", err);
+    }
+  }
+
+  async function syncAssessmentToFirestore(userRecord, recObj) {
+    if (!fb.enabled || !fb.db || !fb.currentUid) return;
+    try {
+      await fb.db.collection("assessments").doc(recObj.reportId).set({
+        ...recObj,
+        uid: fb.currentUid,
+        email: userRecord.username,
+        displayName: userRecord.displayName,
+        authType: userRecord.authType || "Firebase",
+        background: userRecord.background || "",
+        createdAt: new Date().toISOString()
+      });
+    } catch (err) {
+      console.warn("Firestore assessment save error:", err);
+    }
+  }
+
+  async function syncAllCloudRecordsToTeacher() {
+    if (!fb.enabled || !fb.db || !fb.currentUid) return;
+    try {
+      const snap = await fb.db.collection("assessments").get();
+      if (snap.empty) return;
+      const users = loadUsers();
+      snap.forEach((doc) => {
+        const d = doc.data();
+        const key = String(d.email || d.uid || "").toLowerCase();
+        if (!key) return;
+        if (!users[key]) {
+          users[key] = {
+            uid: d.uid,
+            username: d.email || d.uid,
+            displayName: d.displayName || "學生",
+            authType: d.authType || "Firebase",
+            background: d.background || "",
+            createdAt: d.createdAt || new Date().toISOString(),
+            history: []
+          };
+        }
+        users[key].history = users[key].history || [];
+        if (!users[key].history.some((x) => x.reportId && x.reportId === d.reportId)) {
+          users[key].history.push(d);
+        }
+      });
+      Object.values(users).forEach((u) => {
+        if (u.history) u.history.sort((a, b) => String(b.dateStr || "").localeCompare(String(a.dateStr || "")));
+      });
+      saveUsers(users);
+    } catch (err) {
+      console.warn("Teacher cloud sync error:", err);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
      7. Google Identity Services (GIS) 與 Gemini API 呼叫
      ------------------------------------------------------------------------ */
   function decodeJwtPayload(token) {
@@ -1815,9 +2009,10 @@ Return strictly JSON:
     state.lastResult = result;
 
     const users = loadUsers();
+    let savedRec = null;
     if (state.currentUser && users[state.currentUser]) {
       users[state.currentUser].history = users[state.currentUser].history || [];
-      users[state.currentUser].history.unshift({
+      savedRec = {
         reportId: result.reportId,
         dateStr: result.dateStr,
         subLevel: result.subLevel,
@@ -1840,8 +2035,11 @@ Return strictly JSON:
           feedback: result.speaking.feedback,
           transcript: result.speaking.transcript
         } : null
-      });
+      };
+      users[state.currentUser].history.unshift(savedRec);
       saveUsers(users);
+      // 若已啟用 Firebase，同步寫入 Cloud Firestore
+      syncAssessmentToFirestore(users[state.currentUser], savedRec);
     }
 
     document.getElementById("quizActiveBox").hidden = true;
@@ -2037,6 +2235,11 @@ Return strictly JSON:
     document.getElementById("setGoogleClientId").value = settings.googleClientId || "";
     document.getElementById("setAllowedDomain").value = settings.allowedDomains || "";
     document.getElementById("setWrittenWeight").value = String(settings.writtenWeight || 0.6);
+    const fbCfgBox = document.getElementById("setFirebaseConfigJson");
+    if (fbCfgBox) {
+      const activeCfg = getActiveFirebaseConfig();
+      fbCfgBox.value = activeCfg ? JSON.stringify(activeCfg, null, 2) : "";
+    }
   }
 
   function openTeacherDetailDrawer(user, rec) {
@@ -2086,6 +2289,10 @@ Return strictly JSON:
       });
     });
 
+    // Firebase Google 登入按鈕
+    const fbGoogleBtn = document.getElementById("firebaseGoogleLoginBtn");
+    if (fbGoogleBtn) fbGoogleBtn.addEventListener("click", firebaseSignInWithGoogle);
+
     // 學校信箱快速登入
     document.getElementById("schoolEmailForm").addEventListener("submit", (e) => {
       e.preventDefault();
@@ -2111,8 +2318,8 @@ Return strictly JSON:
       renderAuthOrDashboard();
     });
 
-    // 本地註冊
-    registerForm.addEventListener("submit", (e) => {
+    // 註冊（Firebase Email/Password 或本地帳號）
+    registerForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const errEl = document.getElementById("registerError");
       const username = document.getElementById("regUsername").value.trim();
@@ -2121,6 +2328,43 @@ Return strictly JSON:
       const password = document.getElementById("regPassword").value;
       if (!username || !displayName || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
       if (password.length < 4) { errEl.textContent = t("errShortPass"); errEl.hidden = false; return; }
+
+      if (fb.enabled && fb.auth && username.includes("@")) {
+        if (password.length < 6) {
+          errEl.textContent = "使用 Firebase 註冊時，密碼至少需要 6 個字元。";
+          errEl.hidden = false;
+          return;
+        }
+        showLoading("建立雲端帳號中", "正在註冊 Firebase 使用者…", 45);
+        try {
+          const cred = await fb.auth.createUserWithEmailAndPassword(username, password);
+          await cred.user.updateProfile({ displayName });
+          await syncUserProfileToFirestore(cred.user.uid, {
+            uid: cred.user.uid,
+            username,
+            displayName,
+            authType: "Firebase Email",
+            background
+          });
+          const users = loadUsers();
+          const key = username.toLowerCase();
+          users[key] = { uid: cred.user.uid, username, displayName, authType: "Firebase Email", background, createdAt: new Date().toISOString(), history: [] };
+          saveUsers(users);
+          state.currentUser = key;
+          localStorage.setItem(STORAGE_KEYS.SESSION, key);
+          errEl.hidden = true;
+          registerForm.reset();
+          resetQuizPanelsToIntro();
+          renderAuthOrDashboard();
+        } catch (err) {
+          errEl.textContent = `Firebase 註冊失敗：${err.message}`;
+          errEl.hidden = false;
+        } finally {
+          hideLoading();
+        }
+        return;
+      }
+
       const users = loadUsers();
       const key = username.toLowerCase();
       if (users[key]) { errEl.textContent = t("errUserExists"); errEl.hidden = false; return; }
@@ -2134,12 +2378,30 @@ Return strictly JSON:
       renderAuthOrDashboard();
     });
 
-    // 本地登入
-    loginForm.addEventListener("submit", (e) => {
+    // 登入（Firebase Email/Password 或本地帳號）
+    loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const errEl = document.getElementById("loginError");
       const username = document.getElementById("loginUsername").value.trim();
       const password = document.getElementById("loginPassword").value;
+
+      if (fb.enabled && fb.auth && username.includes("@")) {
+        showLoading("登入雲端帳號中", "正在驗證 Firebase 帳號與同步測驗紀錄…", 45);
+        try {
+          await fb.auth.signInWithEmailAndPassword(username, password);
+          errEl.hidden = true;
+          loginForm.reset();
+          resetQuizPanelsToIntro();
+          renderAuthOrDashboard();
+        } catch (err) {
+          errEl.textContent = `Firebase 登入失敗：${err.message}`;
+          errEl.hidden = false;
+        } finally {
+          hideLoading();
+        }
+        return;
+      }
+
       const key = username.toLowerCase();
       const target = loadUsers()[key];
       if (!target || target.passwordHash !== hashPassword(key, password)) {
@@ -2178,8 +2440,12 @@ Return strictly JSON:
     });
 
     // 登出 & CSV
-    document.getElementById("logoutBtn").addEventListener("click", () => {
+    document.getElementById("logoutBtn").addEventListener("click", async () => {
+      if (fb.enabled && fb.auth) {
+        try { await fb.auth.signOut(); } catch { /* ignore */ }
+      }
       state.currentUser = null;
+      fb.currentUid = null;
       localStorage.removeItem(STORAGE_KEYS.SESSION);
       renderAuthOrDashboard();
     });
@@ -2284,7 +2550,7 @@ Return strictly JSON:
     });
 
     // 教師後台事件
-    document.getElementById("teacherLoginForm").addEventListener("submit", (e) => {
+    document.getElementById("teacherLoginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const pin = document.getElementById("teacherPinInput").value;
       const errEl = document.getElementById("teacherLoginError");
@@ -2298,6 +2564,10 @@ Return strictly JSON:
       document.getElementById("teacherLockBox").hidden = true;
       document.getElementById("teacherDashboardBox").hidden = false;
       document.getElementById("teacherPinInput").value = "";
+      if (fb.enabled && fb.currentUid) {
+        showLoading("同步雲端資料庫中", "正在從 Firebase Firestore 載入班級紀錄…", 50);
+        try { await syncAllCloudRecordsToTeacher(); } finally { hideLoading(); }
+      }
       renderTeacherDashboard();
     });
 
@@ -2330,6 +2600,18 @@ Return strictly JSON:
       s.writtenWeight = Number(document.getElementById("setWrittenWeight").value) || 0.6;
       const newPin = document.getElementById("setNewPin").value.trim();
       if (newPin) s.teacherPin = newPin;
+      const fbRaw = (document.getElementById("setFirebaseConfigJson")?.value || "").trim();
+      if (fbRaw) {
+        try {
+          const parsed = JSON.parse(fbRaw);
+          if (!parsed.apiKey || !parsed.projectId) throw new Error("缺少 apiKey 或 projectId");
+          localStorage.setItem("jp_cefr_firebase_cfg_v2", JSON.stringify(parsed));
+          initFirebase();
+        } catch (err) {
+          alert(`Firebase Config JSON 格式有誤：${err.message}`);
+          return;
+        }
+      }
       saveSettings(s);
       document.getElementById("setNewPin").value = "";
       const savedMsg = document.getElementById("teacherSettingsSavedMsg");
@@ -2352,6 +2634,7 @@ Return strictly JSON:
 
     bindEvents();
     applyLanguage(state.lang);
+    initFirebase();
     initGoogleSignInButton();
   }
 
