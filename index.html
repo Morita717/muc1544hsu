@@ -157,24 +157,25 @@
           </p>
         </div>
 
-        <!-- 5A. 未登入狀態：Firebase Google & Email 登入 / 註冊 -->
+        <!-- 5A. 未登入狀態：學生登入（Google / Email）、註冊帳號、教師入口 -->
         <div id="authView" class="auth-grid">
           <div class="card auth-card">
-            <div class="auth-tabs" style="grid-template-columns: 1fr 1fr;" role="tablist">
-              <button type="button" class="auth-tab active" data-auth-tab="login">Firebase 登入</button>
-              <button type="button" class="auth-tab" data-auth-tab="register">Email 註冊新帳號</button>
+            <div class="auth-tabs" style="grid-template-columns: 1fr 1fr 1fr;" role="tablist">
+              <button type="button" class="auth-tab active" data-auth-tab="login">學生登入</button>
+              <button type="button" class="auth-tab" data-auth-tab="register">註冊帳號</button>
+              <a href="teacher.html" class="auth-tab" style="text-align: center; display: flex; align-items: center; justify-content: center;">教師入口 ↗</a>
             </div>
 
             <!-- 連線狀態 -->
             <p id="firebaseStatusBadge" class="gemini-status offline" style="margin-bottom: 1rem;">Firebase：初始化中…</p>
 
-            <!-- Firebase 登入面板（Google + Email/Password） -->
+            <!-- 學生登入面板（Google 登入 & Email 登入） -->
             <div id="loginPanel" class="auth-form">
               <button type="button" id="firebaseGoogleLoginBtn" class="btn btn-outline btn-full" style="margin-bottom: 0.75rem;">
-                使用 Google 帳號登入（Firebase Auth）
+                Google 登入
               </button>
 
-              <div class="divider-text"><span>或使用已註冊的 Email 密碼登入</span></div>
+              <div class="divider-text"><span>或使用 Email 登入</span></div>
 
               <form id="loginForm">
                 <div class="form-group">
@@ -187,12 +188,12 @@
                 </div>
                 <p id="loginError" class="form-error" role="alert" hidden></p>
                 <p id="loginInfo" class="gemini-status online" hidden style="margin-bottom: 0.75rem;"></p>
-                <button type="submit" class="btn btn-primary btn-full">登入並前往測驗</button>
+                <button type="submit" class="btn btn-primary btn-full">Email 登入並前往測驗</button>
                 <button type="button" id="resetPasswordBtn" class="btn btn-ghost btn-sm btn-full" style="margin-top: 0.5rem;">忘記密碼？寄送重設信</button>
               </form>
             </div>
 
-            <!-- Firebase Email 註冊表單 -->
+            <!-- 註冊帳號表單（Firebase Email） -->
             <form id="registerForm" class="auth-form" hidden>
               <div class="form-group">
                 <label for="regUsername">電子郵件（Email）</label>
@@ -216,50 +217,23 @@
                 <input type="password" id="regPassword" required minlength="6" autocomplete="new-password" placeholder="至少 6 個字元">
               </div>
               <p id="registerError" class="form-error" role="alert" hidden></p>
-              <button type="submit" class="btn btn-primary btn-full">註冊 Firebase 帳號並登入</button>
+              <button type="submit" class="btn btn-primary btn-full">註冊帳號並登入</button>
             </form>
 
             <!-- 保留隱藏佔位以相容既有函式 -->
             <div id="googleSignInBtnContainer" hidden></div>
           </div>
 
-          <!-- 右側：AI API 串接設定（Mercury OpenAI 相容 / Gemini）與本機統計 -->
+          <!-- 右側：學校信箱規定與後端 AI 狀態（API Key 僅保存於後端伺服器，不暴露於前端） -->
           <aside class="card auth-info-card">
-            <h3>AI API 串接設定（Mercury / Gemini）</h3>
-            <p class="muted" style="margin-bottom: 0.9rem;">
-              支援 <strong>Mercury API（OpenAI 相容・免費本地模型）</strong> 與 <strong>Google Gemini API</strong>。金鑰僅存於本機瀏覽器，絕不會寫入公開網頁原始碼。未填入時仍可使用「本地 Can-Do 評估器」完整測試。
-            </p>
-            <div class="form-group">
-              <label for="aiProviderSelect">AI 服務來源</label>
-              <select id="aiProviderSelect">
-                <option value="mercury">Mercury API（免費本地模型 / OpenAI 相容）</option>
-                <option value="gemini">Google Gemini API</option>
-              </select>
-            </div>
-            <div class="form-group" id="mercuryBaseUrlGroup" hidden>
-              <label for="aiBaseUrlInput">Base URL</label>
-              <input type="url" id="aiBaseUrlInput" autocomplete="off" value="https://air.cgu.edu.tw/mercuryapi/v1" placeholder="https://air.cgu.edu.tw/mercuryapi/v1">
-            </div>
-            <div class="form-group">
-              <label for="geminiApiKeyInput">API Key（請貼上您的金鑰，僅存本機）</label>
-              <input type="password" id="geminiApiKeyInput" autocomplete="off" placeholder="sk-mercury-... 或 AIza...">
-            </div>
-            <div class="form-group">
-              <label for="geminiModelSelect">模型選擇</label>
-              <select id="geminiModelSelect">
-                <option value="gemma-4-26b-a4b-it">gemma-4-26b-a4b-it（推薦・免費對話）</option>
-                <option value="gemma-4-e4b">gemma-4-e4b（最快・免費短任務）</option>
-                <option value="mistral-small-4-119b-2603">mistral-small-4-119b-2603（免費）</option>
-                <option value="nemotron-3.5-bolt-74b-a9b">nemotron-3.5-bolt-74b-a9b（免費）</option>
-                <option value="gpt-oss-120b">gpt-oss-120b（推理・免費）</option>
-                <option value="nemotron-3-super-120b-a12b">nemotron-3-super-120b-a12b（推理・免費）</option>
-              </select>
-            </div>
-            <div class="gemini-btn-row">
-              <button type="button" id="saveGeminiKeyBtn" class="btn btn-outline btn-sm" data-i18n="btnSaveGemini">儲存設定</button>
-              <button type="button" id="testGeminiKeyBtn" class="btn btn-ghost btn-sm" data-i18n="btnTestGemini">測試連線</button>
-            </div>
-            <p id="geminiStatusBadge" class="gemini-status offline" data-i18n="geminiStatusOffline">目前狀態：未連線（使用本地核心題庫與離線評估）</p>
+            <h3>學校信箱規定與 AI 評量說明</h3>
+            <ul class="check-list">
+              <li><strong>AI 評分權限限制</strong>：僅限使用 <strong><code>@me.mcu.edu.tw</code></strong> 學校信箱登入之帳號呼叫後端 AI 口說評分與動態出題 API。</li>
+              <li><strong>金鑰安全保護</strong>：AI API Key 完全隱藏並保存於後端伺服器 <code>.env</code>，學生端網頁不存放任何金鑰。</li>
+              <li><strong>其他信箱帳號</strong>：仍可完成 CEFR 學習、30 題亂序筆試與「本地 Can-Do 規則評估」。</li>
+            </ul>
+
+            <p id="geminiStatusBadge" class="gemini-status offline" style="margin-bottom: 1rem;">後端 AI 服務：尚未連線（將自動使用本地 Can-Do 評估器）</p>
 
             <hr class="soft-divider">
 
@@ -534,7 +508,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.1" defer></script>
-  <script src="app.js?v=3.1" defer></script>
+  <script src="firebase-config.js?v=3.3" defer></script>
+  <script src="app.js?v=3.3" defer></script>
 </body>
 </html>

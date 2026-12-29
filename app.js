@@ -1366,26 +1366,61 @@
     return shuffleArray(selected);
   }
 
-  async function tryGenerateGeminiQuestions() {
-    const prompt = `You are a Japanese language CEFR assessment designer.
-Generate exactly 6 multiple-choice Japanese questions (1 each for A1, A2, B1, B2, C1, C2).
-Return strictly valid JSON array matching this schema:
-[
-  {
-    "level": "A1",
-    "skillZh": "語彙・表現",
-    "skillJa": "語彙・表現",
-    "canDoZh": "Can-Do (A1): ...",
-    "canDoJa": "Can-Do (A1): ...",
-    "prompt": "Natural Japanese question text",
-    "options": ["opt1", "opt2", "opt3", "opt4"],
-    "answer": 0,
-    "expZh": "Traditional Chinese explanation",
-    "expJa": "Japanese explanation"
+  const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
+  const REQUIRED_AI_DOMAIN = "me.mcu.edu.tw";
+
+  function isCurrentUserAllowedForAI() {
+    const email = (fb.auth?.currentUser?.email || state.currentUser || "").toLowerCase();
+    return email.endsWith(`@${REQUIRED_AI_DOMAIN}`);
   }
-]
-Ensure exactly 1 unambiguously correct answer per question.`;
-    const arr = await callGeminiJSON(prompt);
+
+  async function callBackendAPI(path, payload) {
+    const headers = { "Content-Type": "application/json" };
+    if (fb.auth && fb.auth.currentUser) {
+      const idToken = await fb.auth.currentUser.getIdToken();
+      headers["Authorization"] = `Bearer ${idToken}`;
+    }
+    const res = await fetch(`${BACKEND_API_URL}${path}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload || {})
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const errJson = await res.json();
+        detail = errJson.detail || detail;
+      } catch { /* ignore */ }
+      throw new Error(detail);
+    }
+    return res.json();
+  }
+
+  async function checkBackendHealth() {
+    const badge = document.getElementById("geminiStatusBadge");
+    const pill = document.getElementById("dashGeminiPill");
+    try {
+      const res = await fetch(`${BACKEND_API_URL}/api/health`);
+      if (!res.ok) throw new Error("not ok");
+      const info = await res.json();
+      const domain = info.allowedEmailDomain || REQUIRED_AI_DOMAIN;
+      const msg = info.configured
+        ? `✔ 後端 AI 已就緒（${info.model}｜僅限 @${domain}）`
+        : `後端已連線，但尚未在 .env 設定 API Key（僅限 @${domain}）`;
+      if (badge) { badge.className = `gemini-status ${info.configured ? "online" : "offline"}`; badge.textContent = msg; }
+      if (pill) pill.textContent = info.configured ? `AI: ${info.model} (@${domain})` : "AI: 未設定金鑰";
+    } catch {
+      if (badge) { badge.className = "gemini-status offline"; badge.textContent = `後端 AI 服務尚未啟動（僅限 @${REQUIRED_AI_DOMAIN}；離線時使用本地評估器）`; }
+      if (pill) pill.textContent = "AI: 本地 Can-Do 評估";
+    }
+  }
+
+  async function tryGenerateGeminiQuestions() {
+    if (!isCurrentUserAllowedForAI()) {
+      throw new Error(`僅限 @${REQUIRED_AI_DOMAIN} 學校信箱可呼叫 AI 動態出題`);
+    }
+    const data = await callBackendAPI("/api/ai/generate-questions", {});
+    const arr = data.questions;
     if (!Array.isArray(arr) || arr.length < 6) throw new Error("Invalid AI question format");
     return arr.slice(0, 6).map((q, i) => {
       const pairs = shuffleArray(q.options.map((text, idx) => ({ text, isCorrect: idx === Number(q.answer) })));
@@ -1558,43 +1593,24 @@ Ensure exactly 1 unambiguously correct answer per question.`;
   }
 
   async function evaluateSpeakingWithGeminiOrLocal(transcript, taskObj) {
-    const cfg = getGeminiConfig();
-    if (!cfg.apiKey) return evaluateSpeakingLocalCanDo(transcript);
-
-    const prompt = `You are a certified Japanese CEFR speaking rater trained in JF Japanese Education Standard and Bunkacho's Reference Framework.
-Evaluate the following Japanese speaking transcript against the Can-Do rubric.
-
-Task Level: ${taskObj.levelLabel}
-Task Can-Do: ${taskObj.ja.canDo}
-Task Prompt: ${taskObj.ja.prompt}
-Student Japanese Transcript:
-"""
-${transcript}
-"""
-
-Score each criterion from 1 to 5 (integer):
-1. task (Task Achievement / 課題遂行)
-2. fluency (Fluency & Coherence / 流暢さと結束性)
-3. range (Vocabulary & Grammar Range/Accuracy / 語彙・文法の幅と正確さ)
-4. register (Pragmatic Appropriateness & Keigo / 語用・敬語・配慮表現)
-
-Return strictly JSON:
-{
-  "task": 1-5,
-  "fluency": 1-5,
-  "range": 1-5,
-  "register": 1-5,
-  "estimatedLevel": "Pre-A1|A1|A2|B1|B2|C1|C2",
-  "feedbackZh": "Concise constructive feedback in Traditional Chinese grounded in Can-Do criteria",
-  "feedbackJa": "Concise constructive feedback in Japanese grounded in Can-Do criteria"
-}`;
+    if (!isCurrentUserAllowedForAI()) {
+      const localRes = evaluateSpeakingLocalCanDo(transcript);
+      localRes.feedback = `（AI 評分僅限 @${REQUIRED_AI_DOMAIN} 帳號使用，已改用本地評估）${localRes.feedback}`;
+      return localRes;
+    }
     try {
-      const r = await callGeminiJSON(prompt);
+      const data = await callBackendAPI("/api/ai/evaluate-speaking", {
+        transcript,
+        levelLabel: taskObj.levelLabel,
+        canDo: taskObj.ja.canDo,
+        taskPrompt: taskObj.ja.prompt
+      });
+      const r = data.evaluation || {};
       const clamp = (n) => Math.min(5, Math.max(1, Math.round(Number(n) || 1)));
       const task = clamp(r.task), fluency = clamp(r.fluency), range = clamp(r.range), register = clamp(r.register);
       const total = task + fluency + range + register;
       return {
-        method: `Gemini AI (${cfg.model})`,
+        method: data.source || "後端 AI 評分",
         task, fluency, range, register,
         total,
         estimatedLevel: r.estimatedLevel || mapScore20ToCEFR(total),
@@ -1602,9 +1618,9 @@ Return strictly JSON:
         feedback: state.lang === "ja" ? (r.feedbackJa || r.feedbackZh) : (r.feedbackZh || r.feedbackJa)
       };
     } catch (err) {
-      console.warn("Gemini speaking eval failed, using local fallback:", err);
+      console.warn("Backend speaking eval failed, using local fallback:", err);
       const fallback = evaluateSpeakingLocalCanDo(transcript);
-      fallback.feedback = `（Gemini 連線失敗，已自動切換為本地評估）${fallback.feedback}`;
+      fallback.feedback = `（後端 AI 暫無法使用：${err.message}；已自動切換為本地評估）${fallback.feedback}`;
       return fallback;
     }
   }
@@ -2282,6 +2298,7 @@ Return strictly JSON:
     document.querySelectorAll(".auth-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         const mode = tab.dataset.authTab;
+        if (!mode) return; // 例如「教師入口 ↗」為一般連結，直接跳轉至 teacher.html
         document.querySelectorAll(".auth-tab").forEach((b) => b.classList.toggle("active", b === tab));
         if (loginPanel) loginPanel.hidden = mode !== "login";
         registerForm.hidden = mode !== "register";
@@ -2440,31 +2457,33 @@ Return strictly JSON:
     const tExpBtn = document.getElementById("teacherExportCsvBtn");
     if (tExpBtn) tExpBtn.addEventListener("click", exportAllRecordsToCSV);
 
-    // AI Provider / Key 設定（Mercury OpenAI 相容 / Gemini）
-    function persistAiForm() {
-      const provider = document.getElementById("aiProviderSelect").value;
-      const baseUrl = document.getElementById("aiBaseUrlInput").value.trim() || MERCURY_DEFAULT_BASE;
-      const apiKey = document.getElementById("geminiApiKeyInput").value.trim();
-      const model = document.getElementById("geminiModelSelect").value;
-      localStorage.setItem("jp_cefr_ai_provider_v2", provider);
-      localStorage.setItem("jp_cefr_ai_base_v2", baseUrl);
-      localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, apiKey);
-      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model);
+    // AI 金鑰已隱藏於後端 .env，前端僅於存在設定欄位時綁定
+    if (document.getElementById("aiProviderSelect")) {
+      function persistAiForm() {
+        const provider = document.getElementById("aiProviderSelect").value;
+        const baseUrl = document.getElementById("aiBaseUrlInput").value.trim() || MERCURY_DEFAULT_BASE;
+        const apiKey = document.getElementById("geminiApiKeyInput").value.trim();
+        const model = document.getElementById("geminiModelSelect").value;
+        localStorage.setItem("jp_cefr_ai_provider_v2", provider);
+        localStorage.setItem("jp_cefr_ai_base_v2", baseUrl);
+        localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, apiKey);
+        localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model);
+      }
+      document.getElementById("aiProviderSelect").addEventListener("change", (e) => {
+        syncProviderUI(e.target.value);
+        persistAiForm();
+      });
+      document.getElementById("saveGeminiKeyBtn").addEventListener("click", () => {
+        persistAiForm();
+        const cfg = getGeminiConfig();
+        const tag = cfg.provider === "mercury" ? "Mercury API" : "Gemini";
+        updateGeminiStatusUI(cfg.apiKey ? "online" : "offline", cfg.apiKey ? `✔ 已儲存 ${tag} 設定（模型：${cfg.model}），可點擊「測試連線」。` : t("geminiStatusOffline"));
+      });
+      document.getElementById("testGeminiKeyBtn").addEventListener("click", () => {
+        persistAiForm();
+        testGeminiConnection();
+      });
     }
-    document.getElementById("aiProviderSelect").addEventListener("change", (e) => {
-      syncProviderUI(e.target.value);
-      persistAiForm();
-    });
-    document.getElementById("saveGeminiKeyBtn").addEventListener("click", () => {
-      persistAiForm();
-      const cfg = getGeminiConfig();
-      const tag = cfg.provider === "mercury" ? "Mercury API" : "Gemini";
-      updateGeminiStatusUI(cfg.apiKey ? "online" : "offline", cfg.apiKey ? `✔ 已儲存 ${tag} 設定（模型：${cfg.model}），可點擊「測試連線」。` : t("geminiStatusOffline"));
-    });
-    document.getElementById("testGeminiKeyBtn").addEventListener("click", () => {
-      persistAiForm();
-      testGeminiConnection();
-    });
 
     // 清除個人紀錄
     document.getElementById("clearMyHistoryBtn").addEventListener("click", () => {
@@ -2614,17 +2633,20 @@ Return strictly JSON:
     const savedKey = localStorage.getItem(STORAGE_KEYS.SESSION);
     if (savedKey && loadUsers()[savedKey]) state.currentUser = savedKey;
 
-    const cfg = getGeminiConfig();
-    document.getElementById("aiProviderSelect").value = cfg.provider;
-    document.getElementById("aiBaseUrlInput").value = cfg.baseUrl;
-    syncProviderUI(cfg.provider, cfg.model);
-    document.getElementById("geminiApiKeyInput").value = cfg.apiKey;
-    if (cfg.apiKey) updateGeminiStatusUI("online", `已載入 ${cfg.provider === "mercury" ? "Mercury" : "Gemini"} API Key（模型：${cfg.model}），可點擊「測試連線」確認。`);
+    if (document.getElementById("aiProviderSelect")) {
+      const cfg = getGeminiConfig();
+      document.getElementById("aiProviderSelect").value = cfg.provider;
+      document.getElementById("aiBaseUrlInput").value = cfg.baseUrl;
+      syncProviderUI(cfg.provider, cfg.model);
+      document.getElementById("geminiApiKeyInput").value = cfg.apiKey;
+      if (cfg.apiKey) updateGeminiStatusUI("online", `已載入 ${cfg.provider === "mercury" ? "Mercury" : "Gemini"} API Key（模型：${cfg.model}），可點擊「測試連線」確認。`);
+    }
 
     bindEvents();
     applyLanguage(state.lang);
     initFirebase();
     initGoogleSignInButton();
+    checkBackendHealth();
   }
 
   document.addEventListener("DOMContentLoaded", init);
