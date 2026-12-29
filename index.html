@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<!--
+  檔案名稱：index.html
+  版本：Prototype v2.0（正式評量增強版）
+  說明：
+  1. HTML5 標準規定 DOCTYPE 固定為 <!DOCTYPE html>。
+  2. 語系由 <html> 標籤的 lang 屬性控制（預設 zh-TW，切換為日語時由 JS 動態改為 ja）。
+  3. 支援「本地學生帳號」與「Google 學校信箱登入（GIS OAuth）」，並可串接 Gemini API 進行：
+     - 日語口說 Can-Do 即時評分（含 Web Speech API 語音轉寫 + MediaRecorder 錄音重播）
+     - 每次測驗亂序抽題，並支援透過 Gemini 動態生成最新日語題目
+  4. 內建「教師管理檢視畫面」，可查看班級 A1–C2 分佈、個別學生報告與口說紀錄、匯出研究用 CSV。
+-->
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="pageTitle">CEFR 日語能力正式診斷與教學研究平台 | 日本語CEFRガイド＆実測</title>
+  <meta name="description" content="CEFR 歐洲語言共同參考架構完整介紹、日語筆試＋口說 Can-Do 實測、Gemini AI 評分串接與教師管理檢視平台。">
+  <link rel="stylesheet" href="style.css">
+  <!-- Google Identity Services (GIS)：僅在有網路且設定 Client ID 時啟用，離線不影響頁面運作 -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+  <!-- ==================== 頂部導覽列 ==================== -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#hero" class="brand" aria-label="CEFR Japanese Platform">
+        <span class="brand-mark">CEFR</span>
+        <span class="brand-text">
+          <strong data-i18n="brandTitle">日本語 CEFR 導覽與實測</strong>
+          <small data-i18n="brandSubtitle">日語教育研究用・v2.0 正式評量版</small>
+        </span>
+      </a>
+
+      <nav class="main-nav" aria-label="主要導覽">
+        <a href="#origin" data-i18n="navOrigin">由來與演變</a>
+        <a href="#steps" data-i18n="navSteps">完整認識步驟</a>
+        <a href="#levels" data-i18n="navLevels">A1–C2 級別表</a>
+        <a href="#assessment" data-i18n="navTest">登入與綜合實測</a>
+        <a href="#teacherSection" data-i18n="navTeacher">教師管理</a>
+      </nav>
+
+      <div class="header-actions">
+        <div class="lang-switch" role="group" aria-label="Language Switcher">
+          <button type="button" class="lang-btn active" data-lang="zh-TW" aria-pressed="true">繁中</button>
+          <button type="button" class="lang-btn" data-lang="ja" aria-pressed="false">日本語</button>
+        </div>
+
+        <button type="button" id="headerUserBtn" class="user-pill" data-i18n="headerLoginBtn">
+          尚未登入
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ==================== 1. 首頁主視覺 Hero ==================== -->
+    <section id="hero" class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <span class="eyebrow" data-i18n="heroEyebrow">Common European Framework of Reference for Languages</span>
+          <h1 data-i18n="heroTitle">從零認識 CEFR，進行更貼近正式標準的日語綜合實測</h1>
+          <p class="hero-desc" data-i18n="heroDesc">
+            本平台專為日語學習者與日文研究所教學研究設計：結合 CEFR 歷史脈絡、四步驟導覽、亂序筆試題庫、日語「口說 Can-Do」語音評量（支援 Gemini AI 評分）、改良版加權細分級演算法（如 B1.1 / B1.2），以及完整的教師管理檢視介面。
+          </p>
+          <div class="hero-cta">
+            <a href="#origin" class="btn btn-primary" data-i18n="heroBtnLearn">開始認識 CEFR</a>
+            <a href="#assessment" class="btn btn-outline" data-i18n="heroBtnTest">登入並參加綜合實測</a>
+            <a href="#teacherSection" class="btn btn-ghost" data-i18n="heroBtnTeacher">教師管理後台</a>
+          </div>
+          <p class="privacy-note" data-i18n="heroPrivacy">
+            ※ 學生基本資料與成績預設僅儲存於本機瀏覽器（localStorage）；僅在主動啟用 Gemini 評分或 AI 出題時，會透過使用者設定的 API 金鑰呼叫 Google Gemini 服務。
+          </p>
+        </div>
+
+        <aside class="hero-card" aria-label="CEFR 級別一覽摘要">
+          <div class="hero-card-header">
+            <span data-i18n="heroCardBadge">六大能力階梯（含細分級）</span>
+            <span class="jp-tag">A1.1 → C2</span>
+          </div>
+          <ul class="mini-ladder">
+            <li class="ladder-c2"><strong>C2</strong><span data-i18n="miniC2">精通・學術與高階母語級運用</span></li>
+            <li class="ladder-c1"><strong>C1</strong><span data-i18n="miniC1">流利・精準表達複雜專業議題</span></li>
+            <li class="ladder-b2"><strong>B2</strong><span data-i18n="miniB2">中高級・流暢討論抽象與專業主題</span></li>
+            <li class="ladder-b1"><strong>B1</strong><span data-i18n="miniB1">中級・獨立處理生活與工作情境</span></li>
+            <li class="ladder-a2"><strong>A2</strong><span data-i18n="miniA2">初級・簡單日常對話與資訊交換</span></li>
+            <li class="ladder-a1"><strong>A1</strong><span data-i18n="miniA1">入門・基礎問候與自我介紹</span></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ==================== 2. CEFR 由來與發展歷程 ==================== -->
+    <section id="origin" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="originTag">PART 01 · ORIGIN &amp; HISTORY</span>
+          <h2 data-i18n="originTitle">CEFR 的由來與日本日語教育的接軌</h2>
+          <p data-i18n="originSubtitle">
+            CEFR 不只是一套分級標準，更是推動「跨語言透明比較」與「以溝通行動為核心」的教育哲學。
+          </p>
+        </div>
+
+        <div class="timeline" id="originTimeline"></div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. 完整步驟認識 CEFR ==================== -->
+    <section id="steps" class="section section-tinted">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="stepsTag">PART 02 · STEP-BY-STEP GUIDE</span>
+          <h2 data-i18n="stepsTitle">四個步驟完整理解 CEFR 核心架構</h2>
+          <p data-i18n="stepsSubtitle">
+            請依序點擊以下四個步驟，建立完整的評量觀念後，即可進入正式風格的綜合實測。
+          </p>
+        </div>
+
+        <div class="stepper-container">
+          <div class="stepper-tabs" role="tablist" aria-label="CEFR 學習步驟" id="stepperTabs"></div>
+          <div class="stepper-panel" id="stepperPanel" role="tabpanel"></div>
+          <div class="stepper-controls">
+            <button type="button" id="prevStepBtn" class="btn btn-outline" data-i18n="btnPrevStep">← 上一步</button>
+            <span id="stepProgressText" class="step-progress-text">Step 1 / 4</span>
+            <button type="button" id="nextStepBtn" class="btn btn-primary" data-i18n="btnNextStep">下一步 →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. CEFR A1-C2 互動級別詳解 ==================== -->
+    <section id="levels" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="levelsTag">PART 03 · LEVEL DESCRIPTORS</span>
+          <h2 data-i18n="levelsTitle">CEFR A1–C2 日語能力指標與 JLPT 參考對照</h2>
+          <p data-i18n="levelsSubtitle">
+            點擊任意級別，查看該級別的日語 Can-Do 具體表現、語言特徵，以及與 JLPT（日本語能力試驗）之參考對應。
+          </p>
+        </div>
+
+        <div class="level-selector" id="levelSelector" role="tablist" aria-label="CEFR 級別選擇"></div>
+        <article class="level-detail-card" id="levelDetailCard" aria-live="polite"></article>
+
+        <p class="academic-note" data-i18n="jlptDisclaimer">
+          ※ 學術備註：JLPT 主要評量「文字語彙・文法・讀解・聽解」（受容能力），而 CEFR 同時涵蓋「產出（說寫）」、「互動」與「仲介」能力，因此對照表僅供教學與研究參考。
+        </p>
+      </div>
+    </section>
+
+    <!-- ==================== 5. 登入（Google / 本地）與綜合實測 ==================== -->
+    <section id="assessment" class="section section-tinted">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="assessTag">PART 04 · AUTH, GEMINI &amp; CEFR ASSESSMENT</span>
+          <h2 data-i18n="assessTitle">學生登入（學校 Gmail / 本地帳號）&amp; 日語筆試＋口說 Can-Do 實測</h2>
+          <p data-i18n="assessSubtitle">
+            支援 Google 學校帳號登入與 Gemini AI 串接（口說 Can-Do 評分、動態亂序出題），亦可直接以本地離線帳號進行測驗。
+          </p>
+        </div>
+
+        <!-- 5A. 未登入狀態 -->
+        <div id="authView" class="auth-grid">
+          <div class="card auth-card">
+            <div class="auth-tabs" role="tablist">
+              <button type="button" class="auth-tab active" data-auth-tab="google" data-i18n="tabGoogle">Google / Gemini 串接</button>
+              <button type="button" class="auth-tab" data-auth-tab="login" data-i18n="tabLogin">本地登入</button>
+              <button type="button" class="auth-tab" data-auth-tab="register" data-i18n="tabRegister">註冊本地帳號</button>
+            </div>
+
+            <!-- Google 學校信箱 + Gemini 串接面板 -->
+            <div id="googleAuthPanel" class="auth-form">
+              <div class="callout-box callout-info">
+                <strong data-i18n="googleNoteTitle">關於學校 Gmail 帳號與 Gemini 串接說明</strong>
+                <p data-i18n="googleNoteBody">
+                  純前端網頁若要使用真正的「Google 帳號登入按鈕」，需先由老師在「教師管理」填入 Google Cloud OAuth Client ID 並透過 localhost 或 HTTPS 開啟。學生登入學校信箱後，搭配本人的 Gemini API Key（Google AI Studio 申請），即可直接啟用 Gemini AI 口說評分與動態出題。
+                </p>
+              </div>
+
+              <!-- 真正 Google Identity Services 按鈕渲染區 -->
+              <div id="googleSignInBtnContainer" class="gsi-container"></div>
+
+              <div class="divider-text"><span data-i18n="orUseSchoolEmail">或以學校信箱快速登錄（本地原型模式）</span></div>
+
+              <form id="schoolEmailForm">
+                <div class="form-group">
+                  <label for="schoolEmailInput" data-i18n="labelSchoolEmail">學校 Gmail / Google Workspace 信箱</label>
+                  <input type="email" id="schoolEmailInput" required placeholder="例：m1130101@g.ntu.edu.tw 或 student@school.ac.jp">
+                </div>
+                <div class="form-group">
+                  <label for="schoolDisplayName" data-i18n="labelDisplayName">姓名 / 暱稱</label>
+                  <input type="text" id="schoolDisplayName" required placeholder="例：佐藤 花子">
+                </div>
+                <div class="form-group">
+                  <label for="schoolBackground" data-i18n="labelBackground">目前日語學習背景（研究記錄用）</label>
+                  <select id="schoolBackground">
+                    <option value="under1" data-i18n="bgUnder1">學習未滿 1 年（入門）</option>
+                    <option value="1to3" data-i18n="bg1to3">學習 1–3 年（初～中級）</option>
+                    <option value="3to5" data-i18n="bg3to5">學習 3–5 年（中～高級）</option>
+                    <option value="over5" data-i18n="bgOver5">學習 5 年以上 / 日文系所</option>
+                  </select>
+                </div>
+                <p id="schoolEmailError" class="form-error" role="alert" hidden></p>
+                <button type="submit" class="btn btn-primary btn-full" data-i18n="btnSchoolLogin">以學校信箱進入測驗</button>
+              </form>
+            </div>
+
+            <!-- 本地登入表單 -->
+            <form id="loginForm" class="auth-form" hidden>
+              <div class="form-group">
+                <label for="loginUsername" data-i18n="labelUsername">學號 / 帳號</label>
+                <input type="text" id="loginUsername" required autocomplete="username" placeholder="例：student01">
+              </div>
+              <div class="form-group">
+                <label for="loginPassword" data-i18n="labelPassword">密碼</label>
+                <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••">
+              </div>
+              <p id="loginError" class="form-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-full" data-i18n="btnLogin">登入並前往測驗</button>
+            </form>
+
+            <!-- 本地註冊表單 -->
+            <form id="registerForm" class="auth-form" hidden>
+              <div class="form-group">
+                <label for="regUsername" data-i18n="labelUsername">學號 / 帳號</label>
+                <input type="text" id="regUsername" required autocomplete="username" placeholder="例：M1130101 或 taro">
+              </div>
+              <div class="form-group">
+                <label for="regDisplayName" data-i18n="labelDisplayName">姓名 / 暱稱</label>
+                <input type="text" id="regDisplayName" required placeholder="例：山田 太郎">
+              </div>
+              <div class="form-group">
+                <label for="regBackground" data-i18n="labelBackground">目前日語學習背景（研究記錄用）</label>
+                <select id="regBackground">
+                  <option value="under1" data-i18n="bgUnder1">學習未滿 1 年（入門）</option>
+                  <option value="1to3" data-i18n="bg1to3">學習 1–3 年（初～中級）</option>
+                  <option value="3to5" data-i18n="bg3to5">學習 3–5 年（中～高級）</option>
+                  <option value="over5" data-i18n="bgOver5">學習 5 年以上 / 日文系所</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="regPassword" data-i18n="labelPassword">設定本地密碼（至少 4 碼）</label>
+                <input type="password" id="regPassword" required minlength="4" autocomplete="new-password" placeholder="至少 4 個字元">
+              </div>
+              <p id="registerError" class="form-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-full" data-i18n="btnRegister">建立本地帳號並登入</button>
+            </form>
+          </div>
+
+          <!-- 右側：Gemini API 串接狀態與本機統計 -->
+          <aside class="card auth-info-card">
+            <h3 data-i18n="geminiPanelTitle">Google Gemini API 串接設定</h3>
+            <p class="muted" style="margin-bottom: 0.9rem;" data-i18n="geminiPanelDesc">
+              填入個人／研究用 Gemini API Key（僅存於本機瀏覽器），即可啟用 AI 口說 Can-Do 評分與動態網路出題。未填入時仍可使用「本地 Can-Do 評估器」完整測試。
+            </p>
+            <div class="form-group">
+              <label for="geminiApiKeyInput" data-i18n="labelGeminiKey">Gemini API Key（選填）</label>
+              <input type="password" id="geminiApiKeyInput" autocomplete="off" placeholder="AIza...">
+            </div>
+            <div class="form-group">
+              <label for="geminiModelSelect" data-i18n="labelGeminiModel">Gemini 模型</label>
+              <select id="geminiModelSelect">
+                <option value="gemini-2.5-flash">gemini-2.5-flash（推薦・快速）</option>
+                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <option value="gemini-2.5-pro">gemini-2.5-pro（高精準度）</option>
+              </select>
+            </div>
+            <div class="gemini-btn-row">
+              <button type="button" id="saveGeminiKeyBtn" class="btn btn-outline btn-sm" data-i18n="btnSaveGemini">儲存設定</button>
+              <button type="button" id="testGeminiKeyBtn" class="btn btn-ghost btn-sm" data-i18n="btnTestGemini">測試連線</button>
+            </div>
+            <p id="geminiStatusBadge" class="gemini-status offline" data-i18n="geminiStatusOffline">目前狀態：未連線（使用本地核心題庫與離線評估）</p>
+
+            <hr class="soft-divider">
+
+            <div class="local-stats-box">
+              <div>
+                <span class="stat-label" data-i18n="statAccounts">本機已註冊學生數</span>
+                <strong id="statAccountCount" class="stat-value">0</strong>
+              </div>
+              <div>
+                <span class="stat-label" data-i18n="statRecords">累計測驗次數</span>
+                <strong id="statRecordCount" class="stat-value">0</strong>
+              </div>
+            </div>
+            <div class="info-actions">
+              <button type="button" id="demoAccountBtn" class="btn btn-outline btn-sm" data-i18n="btnDemoAccount">一鍵建立並登入示範學生帳號</button>
+              <button type="button" id="exportCsvAuthBtn" class="btn btn-ghost btn-sm" data-i18n="btnExportCsv">匯出本機所有學生紀錄 (CSV)</button>
+            </div>
+          </aside>
+        </div>
+
+        <!-- 5B. 已登入狀態：學生儀表板 + 筆試 + 口說 Can-Do + 正式成績單 -->
+        <div id="dashboardView" hidden>
+          <!-- 學生個人資料列 -->
+          <div class="card student-bar no-print">
+            <div class="student-meta">
+              <div class="avatar-circle" id="studentAvatar">S</div>
+              <div>
+                <h3 id="studentNameHeading">學生姓名</h3>
+                <p class="muted" id="studentSubMeta">帳號：student01 ｜ 最新評定級別：尚未測驗</p>
+              </div>
+            </div>
+            <div class="student-actions">
+              <span id="dashGeminiPill" class="badge badge-skill">AI: 離線模式</span>
+              <button type="button" id="exportCsvDashBtn" class="btn btn-outline btn-sm" data-i18n="btnExportCsv">匯出紀錄 (CSV)</button>
+              <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm" data-i18n="btnLogout">登出帳號</button>
+            </div>
+          </div>
+
+          <!-- 狀態 1：測驗前準備卡片 -->
+          <div id="quizIntroBox" class="card quiz-intro-card no-print">
+            <h3 data-i18n="quizIntroTitle">日語 CEFR 正式綜合實測（筆試亂序 + 口說 Can-Do）</h3>
+            <p data-i18n="quizIntroDesc">
+              本實測包含兩大部分：(1) 筆試受容評量（每次測驗皆進行亂序抽題與選項洗牌，並可選擇由 Gemini 動態生成新題）；(2) 日語口說 Can-Do 產出評量（可錄音、即時語音轉寫，並依 CEFR 4 項 Can-Do 指標給分）。兩者合併後計算出正式風格的細分級報告。
+            </p>
+
+            <div class="quiz-options-config">
+              <label class="config-check">
+                <input type="checkbox" id="optIncludeSpeaking" checked>
+                <span data-i18n="optIncludeSpeaking">包含日語口說 Can-Do 實測（推薦・使結果更貼近正式 CEFR）</span>
+              </label>
+              <label class="config-check">
+                <input type="checkbox" id="optUseGeminiQuestions">
+                <span data-i18n="optUseGeminiQuestions">嘗試透過 Gemini 動態從網路／AI 生成全新亂序題目（需已設定 API Key）</span>
+              </label>
+            </div>
+
+            <div class="quiz-specs">
+              <div class="spec-item"><strong id="specCountVal" data-i18n="specCountVal">18 題（亂序）</strong><span data-i18n="specCountLabel">從擴充題庫分層隨機抽取</span></div>
+              <div class="spec-item"><strong data-i18n="specSpeakVal">1 題口說 Can-Do</strong><span data-i18n="specSpeakLabel">四維度正式評分量表</span></div>
+              <div class="spec-item"><strong data-i18n="specOutputVal">細分級正式報告</strong><span data-i18n="specOutputLabel">如 B1.1 / B1.2（支援列印）</span></div>
+            </div>
+
+            <p id="quizPrepareStatus" class="muted" style="margin-bottom: 1rem;" hidden></p>
+            <button type="button" id="startQuizBtn" class="btn btn-primary btn-lg" data-i18n="btnStartQuiz">開始日語 CEFR 綜合實測</button>
+          </div>
+
+          <!-- 狀態 2A：筆試作答進行中 -->
+          <div id="quizActiveBox" class="card quiz-active-card no-print" hidden>
+            <div class="quiz-top-meta">
+              <span id="quizCounter" class="quiz-counter">第 1 / 18 題</span>
+              <div class="quiz-badges">
+                <span id="quizSourceBadge" class="badge badge-source">核心題庫</span>
+                <span id="quizLevelBadge" class="badge badge-level">A1</span>
+                <span id="quizSkillBadge" class="badge badge-skill">語彙・表現</span>
+              </div>
+            </div>
+            <div class="progress-track" aria-hidden="true">
+              <div id="quizProgressBar" class="progress-fill" style="width: 5%"></div>
+            </div>
+
+            <p id="quizCanDo" class="quiz-cando"></p>
+            <div id="quizPrompt" class="quiz-prompt" lang="ja"></div>
+            <div id="quizOptions" class="quiz-options" role="radiogroup" aria-label="選項" lang="ja"></div>
+
+            <div class="quiz-nav-row">
+              <button type="button" id="quizPrevBtn" class="btn btn-outline" data-i18n="btnQuizPrev">← 上一題</button>
+              <button type="button" id="quizNextBtn" class="btn btn-primary" disabled data-i18n="btnQuizNext">下一題 →</button>
+              <button type="button" id="quizSubmitBtn" class="btn btn-accent" hidden disabled data-i18n="btnQuizSubmit">前往口說 Can-Do / 提交評定</button>
+            </div>
+          </div>
+
+          <!-- 狀態 2B：日語口說 Can-Do 實測 -->
+          <div id="speakingActiveBox" class="card speaking-card no-print" hidden>
+            <div class="quiz-top-meta">
+              <span class="quiz-counter" data-i18n="speakingStageTitle">第二階段：日語口說 Can-Do 產出評量</span>
+              <div class="quiz-badges">
+                <span id="speakingPromptLevelBadge" class="badge badge-level">B1–C1</span>
+                <span class="badge badge-skill" data-i18n="speakingBadgeSkill">口頭發表・互動</span>
+              </div>
+            </div>
+
+            <div class="speaking-prompt-box">
+              <div class="speaking-prompt-head">
+                <strong data-i18n="speakingTaskLabel">本次口說任務（可切換題目難度）</strong>
+                <select id="speakingTaskSelect" aria-label="選擇口說任務難度"></select>
+              </div>
+              <p id="speakingTaskCanDo" class="quiz-cando" style="margin-top: 0.7rem;"></p>
+              <p id="speakingTaskPrompt" class="quiz-prompt" lang="ja" style="margin-bottom: 0;"></p>
+            </div>
+
+            <div class="recorder-controls">
+              <button type="button" id="startRecordBtn" class="btn btn-accent" data-i18n="btnStartRecord">開始錄音並即時轉寫日語</button>
+              <button type="button" id="stopRecordBtn" class="btn btn-outline" disabled data-i18n="btnStopRecord">停止錄音</button>
+              <span id="recordingTimer" class="record-timer">00:00</span>
+              <span id="speechSupportNote" class="muted"></span>
+            </div>
+
+            <audio id="speakingAudioPreview" controls hidden style="width: 100%; margin-bottom: 1rem;"></audio>
+
+            <div class="form-group">
+              <label for="speakingTranscript" data-i18n="labelTranscript">日語口說轉寫內容（系統會自動辨識填入，您也可手動修正或直接輸入）</label>
+              <textarea id="speakingTranscript" rows="5" lang="ja" placeholder="例：私が日本語を勉強している理由は、日本の文化や言語教育に興味があるからです。将来は…"></textarea>
+            </div>
+
+            <!-- Can-Do 四維度說明 -->
+            <div class="rubric-preview">
+              <h4 data-i18n="rubricPreviewTitle">口說評分標準（CEFR / JF Can-Do 四維度量表，滿分 20 分）</h4>
+              <div class="rubric-grid-preview">
+                <div><strong data-i18n="rubricDim1">課題遂行 (Task)</strong><span data-i18n="rubricDim1Desc">是否完整回應題目情境與 Can-Do 任務</span></div>
+                <div><strong data-i18n="rubricDim2">流暢與連貫 (Fluency)</strong><span data-i18n="rubricDim2Desc">段落銜接、論理展開與自然表達長度</span></div>
+                <div><strong data-i18n="rubricDim3">語彙與文法 (Range)</strong><span data-i18n="rubricDim3Desc">詞彙多樣性、句型複雜度與準確性</span></div>
+                <div><strong data-i18n="rubricDim4">語用與敬語 (Register)</strong><span data-i18n="rubricDim4Desc">對象意識、文體一致與配慮表現運用</span></div>
+              </div>
+            </div>
+
+            <p id="speakingEvalStatus" class="muted" hidden style="margin-top: 0.75rem;"></p>
+
+            <div class="quiz-nav-row" style="margin-top: 1.2rem;">
+              <button type="button" id="skipSpeakingBtn" class="btn btn-ghost" data-i18n="btnSkipSpeaking">略過口說，僅計算筆試成績</button>
+              <button type="button" id="evaluateSpeakingBtn" class="btn btn-primary btn-lg" data-i18n="btnEvalSpeaking">評分口說並產出正式 CEFR 報告</button>
+            </div>
+          </div>
+
+          <!-- 狀態 3：正式風格 CEFR 診斷報告（支援列印） -->
+          <div id="quizResultBox" class="card quiz-result-card formal-report" hidden>
+            <div class="report-certificate-head">
+              <div>
+                <span class="section-tag">OFFICIAL-STYLE DIAGNOSTIC REPORT · CEFR JAPANESE</span>
+                <h3 data-i18n="reportHeading">CEFR 日語綜合能力診斷評估報告書</h3>
+                <p id="reportCandidateMeta" class="muted"></p>
+              </div>
+              <div class="report-id-box">
+                <span data-i18n="reportIdLabel">報告編號</span>
+                <strong id="reportIdCode">CEFR-2026-0001</strong>
+              </div>
+            </div>
+
+            <div class="result-hero">
+              <div class="result-badge-wrap">
+                <span class="result-label" data-i18n="resultYourLevel">本次綜合評定級別</span>
+                <div id="resultLevelCode" class="result-level-code">B1.2</div>
+                <div id="resultLevelName" class="result-level-name">獨立使用者（中級上）</div>
+                <div id="resultScopeBadge" class="result-scope-pill">筆試 + 口說綜合評定</div>
+              </div>
+              <div class="result-summary">
+                <div class="kpi-row">
+                  <div class="kpi-chip">
+                    <span data-i18n="kpiWritten">筆試加權指數</span>
+                    <strong id="resultWrittenScore">72%</strong>
+                  </div>
+                  <div class="kpi-chip">
+                    <span data-i18n="kpiSpeaking">口說 Can-Do</span>
+                    <strong id="resultSpeakingScore">15 / 20</strong>
+                  </div>
+                  <div class="kpi-chip">
+                    <span data-i18n="kpiConfidence">作答一致性指標</span>
+                    <strong id="resultConfidence">高 (0.91)</strong>
+                  </div>
+                  <div class="kpi-chip">
+                    <span data-i18n="kpiJlpt">JLPT 參考範圍</span>
+                    <strong id="resultJlptRef">N3–N2</strong>
+                  </div>
+                </div>
+                <p id="resultScoreText" class="result-score-text"></p>
+                <p id="resultFeedback" class="result-feedback"></p>
+                <div class="result-actions no-print">
+                  <button type="button" id="retakeQuizBtn" class="btn btn-primary" data-i18n="btnRetake">重新亂序測驗</button>
+                  <button type="button" id="printReportBtn" class="btn btn-outline" data-i18n="btnPrintReport">列印 / 另存正式報告 PDF</button>
+                  <button type="button" id="toggleReviewBtn" class="btn btn-ghost" data-i18n="btnToggleReview">展開 / 收合逐題詳解</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- A1–C2 各級別掌握度長條圖 -->
+            <div class="breakdown-section">
+              <h4 data-i18n="breakdownTitle">A1–C2 各級別答對率分析（筆試受容能力）</h4>
+              <div id="levelBreakdownBars" class="breakdown-grid"></div>
+            </div>
+
+            <!-- 口說 Can-Do 評分明細 -->
+            <div id="speakingResultSection" class="speaking-result-section" hidden>
+              <div class="speaking-result-head">
+                <h4 data-i18n="speakingResultTitle">日語口說 Can-Do 四維度評分明細</h4>
+                <span id="speakingEvalMethodBadge" class="badge badge-source">Gemini AI 評分</span>
+              </div>
+              <div id="speakingRubricScores" class="rubric-score-grid"></div>
+              <div class="speaking-feedback-box">
+                <p><strong>Can-Do 評語：</strong><span id="speakingFeedbackText"></span></p>
+                <p class="muted" style="margin-top: 0.45rem;"><strong>口說轉寫：</strong><span id="speakingTranscriptDisplay" lang="ja"></span></p>
+              </div>
+            </div>
+
+            <!-- 逐題詳解區 -->
+            <div id="answerReviewBox" class="review-box no-print" hidden>
+              <h4 data-i18n="reviewTitle">逐題作答回顧與解析</h4>
+              <div id="reviewList" class="review-list"></div>
+            </div>
+          </div>
+
+          <!-- 歷史測驗紀錄表格（目前登入學生） -->
+          <div class="card history-card no-print">
+            <div class="history-header">
+              <h3 data-i18n="historyTitle">個人歷史測驗紀錄（本地保存）</h3>
+              <button type="button" id="clearMyHistoryBtn" class="btn btn-ghost btn-sm" data-i18n="btnClearHistory">清除個人紀錄</button>
+            </div>
+            <div class="table-wrap">
+              <table class="history-table">
+                <thead>
+                  <tr>
+                    <th data-i18n="thDate">測驗日期時間</th>
+                    <th data-i18n="thLevel">評定細分級</th>
+                    <th data-i18n="thScore">筆試答對 / 加權</th>
+                    <th data-i18n="thSpeakScore">口說 Can-Do</th>
+                    <th data-i18n="thDetail">各級答對 (A1→C2)</th>
+                  </tr>
+                </thead>
+                <tbody id="historyTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6. 教師管理檢視畫面 ==================== -->
+    <section id="teacherSection" class="section no-print">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="teacherTag">PART 05 · TEACHER MANAGEMENT VIEW</span>
+          <h2 data-i18n="teacherTitle">教師管理與研究統計檢視後台</h2>
+          <p data-i18n="teacherSubtitle">
+            檢視所有受測學生的 CEFR 分佈、個別筆試與口說 Can-Do 報告、匯出研究用 CSV，並設定 Google OAuth / 學校信箱網域。
+          </p>
+        </div>
+
+        <!-- 教師鎖定畫面 -->
+        <div id="teacherLockBox" class="card teacher-lock-card">
+          <h3 data-i18n="teacherLockTitle">進入教師管理檢視</h3>
+          <p class="muted" data-i18n="teacherLockDesc">請輸入教師管理密碼（預設密碼：<code>teacher2026</code>，登入後可於設定中更改）。</p>
+          <form id="teacherLoginForm" class="teacher-login-row">
+            <input type="password" id="teacherPinInput" required placeholder="teacher2026" aria-label="教師管理密碼">
+            <button type="submit" class="btn btn-primary" data-i18n="btnEnterTeacher">解鎖教師檢視</button>
+          </form>
+          <p id="teacherLoginError" class="form-error" role="alert" hidden style="margin-top: 0.8rem; max-width: 420px;"></p>
+        </div>
+
+        <!-- 教師儀表板內容 -->
+        <div id="teacherDashboardBox" hidden>
+          <div class="teacher-toolbar">
+            <div class="teacher-tabs">
+              <button type="button" class="teacher-tab active" data-teacher-tab="overview" data-i18n="tTabOverview">班級統計與紀錄</button>
+              <button type="button" class="teacher-tab" data-teacher-tab="settings" data-i18n="tTabSettings">系統 / OAuth 設定</button>
+            </div>
+            <div class="student-actions">
+              <button type="button" id="teacherExportCsvBtn" class="btn btn-primary btn-sm" data-i18n="btnExportCsv">匯出全部學生紀錄 (CSV)</button>
+              <button type="button" id="teacherLockBtn" class="btn btn-ghost btn-sm" data-i18n="btnLockTeacher">鎖定後台</button>
+            </div>
+          </div>
+
+          <!-- 子頁籤 1：統計與紀錄 -->
+          <div id="teacherOverviewPanel">
+            <div class="teacher-kpi-grid">
+              <div class="card kpi-stat-card">
+                <span data-i18n="tKpiStudents">註冊學生總數</span>
+                <strong id="tStatStudents">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span data-i18n="tKpiTests">總測驗筆數</span>
+                <strong id="tStatTests">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span data-i18n="tKpiAvg">平均筆試加權分</span>
+                <strong id="tStatAvg">0%</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span data-i18n="tKpiSpeakRate">口說完成率</span>
+                <strong id="tStatSpeakRate">0%</strong>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 1.5rem;">
+              <h3 style="margin-bottom: 1rem;" data-i18n="tDistTitle">班級 CEFR 級別分佈圖</h3>
+              <div id="teacherDistChart" class="dist-chart"></div>
+            </div>
+
+            <div class="card">
+              <div class="table-filter-row">
+                <input type="search" id="teacherSearchInput" placeholder="搜尋姓名、帳號或信箱...">
+                <select id="teacherLevelFilter" aria-label="篩選 CEFR 級別">
+                  <option value="ALL">所有級別</option>
+                  <option value="Pre-A1">Pre-A1</option>
+                  <option value="A1">A1</option>
+                  <option value="A2">A2</option>
+                  <option value="B1">B1</option>
+                  <option value="B2">B2</option>
+                  <option value="C1">C1</option>
+                  <option value="C2">C2</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="history-table">
+                  <thead>
+                    <tr>
+                      <th data-i18n="tColStudent">學生姓名 / 帳號</th>
+                      <th data-i18n="tColType">登入方式</th>
+                      <th data-i18n="tColDate">測驗時間</th>
+                      <th data-i18n="tColLevel">細分級</th>
+                      <th data-i18n="tColWritten">筆試加權</th>
+                      <th data-i18n="tColSpeaking">口說 Can-Do</th>
+                      <th data-i18n="tColAction">檢視</th>
+                    </tr>
+                  </thead>
+                  <tbody id="teacherTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 單一學生詳細檢視彈窗卡片 -->
+            <div id="teacherDetailDrawer" class="card teacher-detail-drawer" hidden>
+              <div class="history-header">
+                <h3 id="teacherDetailTitle">學生詳細評估紀錄</h3>
+                <button type="button" id="closeTeacherDetailBtn" class="btn btn-ghost btn-sm">關閉</button>
+              </div>
+              <div id="teacherDetailContent"></div>
+            </div>
+          </div>
+
+          <!-- 子頁籤 2：系統 / OAuth 設定 -->
+          <div id="teacherSettingsPanel" class="card" hidden>
+            <h3 data-i18n="tSetTitle">Google 學校帳號 OAuth 與測驗參數設定</h3>
+            <form id="teacherSettingsForm" class="settings-grid">
+              <div class="form-group">
+                <label for="setGoogleClientId" data-i18n="tSetClientId">Google OAuth 2.0 Client ID（選填，用於正式 Google 登入按鈕）</label>
+                <input type="text" id="setGoogleClientId" placeholder="1234567890-xxxx.apps.googleusercontent.com">
+              </div>
+              <div class="form-group">
+                <label for="setAllowedDomain" data-i18n="tSetDomain">限制學校信箱網域（選填，逗號分隔，空白代表不限）</label>
+                <input type="text" id="setAllowedDomain" placeholder="例：edu.tw, ac.jp">
+              </div>
+              <div class="form-group">
+                <label for="setNewPin" data-i18n="tSetPin">更新教師管理密碼（空白則維持不變）</label>
+                <input type="password" id="setNewPin" placeholder="輸入新密碼">
+              </div>
+              <div class="form-group">
+                <label for="setWrittenWeight" data-i18n="tSetWeight">綜合評定時「筆試 : 口說」權重</label>
+                <select id="setWrittenWeight">
+                  <option value="0.6">60% 筆試 : 40% 口說（推薦・均衡正式）</option>
+                  <option value="0.7">70% 筆試 : 30% 口說（偏重受容讀寫）</option>
+                  <option value="0.5">50% 筆試 : 50% 口說（高度重視口說）</option>
+                </select>
+              </div>
+              <div class="settings-actions">
+                <button type="submit" class="btn btn-primary" data-i18n="btnSaveSettings">儲存教師設定</button>
+                <span id="teacherSettingsSavedMsg" class="status-ok" hidden>✔ 已儲存設定</span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== 頁尾 ==================== -->
+  <footer class="site-footer no-print">
+    <div class="container footer-inner">
+      <p data-i18n="footerText">
+        CEFR 日語正式診斷與教學研究平台（Prototype v2.0）｜HTML5 + CSS3 + Vanilla JavaScript｜支援 Google / Gemini 串接與教師管理。
+      </p>
+      <p class="footer-ref" data-i18n="footerRef">
+        參考基準：Council of Europe CEFR (2001 / 2020 Companion Volume)、国際交流基金 JF日本語教育スタンダード、文化庁「日本語教育の参照枠」。
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
