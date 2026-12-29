@@ -228,9 +228,9 @@
           <aside class="card auth-info-card">
             <h3>學校信箱規定與 AI 評量說明</h3>
             <ul class="check-list">
-              <li><strong>AI 評分權限限制</strong>：僅限使用 <strong><code>@me.mcu.edu.tw</code></strong> 學校信箱登入之帳號呼叫後端 AI 口說評分與動態出題 API。</li>
-              <li><strong>金鑰安全保護</strong>：AI API Key 完全隱藏並保存於後端伺服器 <code>.env</code>，學生端網頁不存放任何金鑰。</li>
-              <li><strong>其他信箱帳號</strong>：仍可完成 CEFR 學習、30 題亂序筆試與「本地 Can-Do 規則評估」。</li>
+              <li><strong>限定學校帳號登入</strong>：本系統<strong>僅限 <code>@me.mcu.edu.tw</code> 或 <code>@mail.mcu.edu.tw</code></strong> 銘傳大學信箱登入與測驗（其他網域將自動登出阻擋）。</li>
+              <li><strong>金鑰安全保護</strong>：Gemma 4 AI API Key 完全隱藏並保存於後端伺服器 <code>.env</code>，學生端網頁不存放任何金鑰。</li>
+              <li><strong>雙重存檔機制</strong>：每位 MCU 學生之測驗紀錄同時保存於本機與 Firebase Firestore 雲端資料庫。</li>
             </ul>
 
             <p id="geminiStatusBadge" class="gemini-status offline" style="margin-bottom: 1rem;">後端 AI 服務：尚未連線（將自動使用本地 Can-Do 評估器）</p>
@@ -284,7 +284,7 @@
                 <span data-i18n="optIncludeSpeaking">包含日語口說 Can-Do 實測（推薦・使結果更貼近正式 CEFR）</span>
               </label>
               <p class="muted" style="margin: 0.15rem 0 0; font-size: 0.86rem;">
-                ※ 出題規則：<strong><code>@me.mcu.edu.tw</code></strong> 帳號自動由 <strong>Gemma 4 AI 生成全部題目</strong>（標記「AI生成」）；其他信箱帳號使用 <strong>本地題目</strong>（標記「本地題目」）。
+                ※ 出題規則：僅限銘傳大學 <strong><code>@me.mcu.edu.tw</code> / <code>@mail.mcu.edu.tw</code></strong> 帳號登入；每次測驗自動由後端 <strong>Gemma 4 AI 生成全部 12 題</strong>（標記「AI生成」）。
               </p>
             </div>
 
@@ -511,7 +511,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.5" defer></script>
-  <script src="app.js?v=3.5" defer></script>
+  <script src="firebase-config.js?v=3.6" defer></script>
+  <script src="app.js?v=3.6" defer></script>
 </body>
 </html>

@@ -895,11 +895,30 @@
       fb.auth.onAuthStateChanged(async (user) => {
         if (!user) {
           fb.currentUid = null;
+          state.currentUser = null;
+          localStorage.removeItem(STORAGE_KEYS.SESSION);
+          renderAuthOrDashboard();
+          return;
+        }
+        const email = String(user.email || "").trim().toLowerCase();
+        // 嚴格比對 Firestore 規則：僅限 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 登入
+        if (!isAllowedMCUEmail(email)) {
+          fb.currentUid = null;
+          state.currentUser = null;
+          localStorage.removeItem(STORAGE_KEYS.SESSION);
+          await fb.auth.signOut();
+          const errEl = document.getElementById("loginError");
+          if (errEl) {
+            errEl.textContent = `帳號不符：本系統僅限銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號登入（您目前嘗試使用：${email || "未知"}）。`;
+            errEl.hidden = false;
+          } else {
+            alert(`本系統僅限銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號登入！`);
+          }
+          renderAuthOrDashboard();
           return;
         }
         fb.currentUid = user.uid;
-        const email = user.email || user.uid;
-        const key = email.toLowerCase();
+        const key = email;
         const users = loadUsers();
         if (!users[key]) {
           users[key] = {
@@ -950,9 +969,9 @@
       const provider = new window.firebase.auth.GoogleAuthProvider();
       const cred = await fb.auth.signInWithPopup(provider);
       const user = cred.user;
-      if (!isEmailAllowedByDomain(user.email || "")) {
+      if (!isAllowedMCUEmail(user.email || "")) {
         await fb.auth.signOut();
-        alert(I18N[state.lang].errDomain(loadSettings().allowedDomains));
+        alert(`本系統僅限銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號登入！\n（您選擇的帳號：${user.email || "未知"}）`);
         return;
       }
       await syncUserProfileToFirestore(user.uid, {
@@ -1430,11 +1449,17 @@
   }
 
   const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
+  const REQUIRED_AI_DOMAINS = ["me.mcu.edu.tw", "mail.mcu.edu.tw"];
   const REQUIRED_AI_DOMAIN = "me.mcu.edu.tw";
+
+  function isAllowedMCUEmail(email) {
+    const e = String(email || "").trim().toLowerCase();
+    return REQUIRED_AI_DOMAINS.some((dom) => e.endsWith(`@${dom}`));
+  }
 
   function isCurrentUserAllowedForAI() {
     const email = (fb.auth?.currentUser?.email || state.currentUser || "").toLowerCase();
-    return email.endsWith(`@${REQUIRED_AI_DOMAIN}`);
+    return isAllowedMCUEmail(email);
   }
 
   async function callBackendAPI(path, payload) {
@@ -1929,8 +1954,10 @@
     document.getElementById("studentNameHeading").textContent = user.displayName;
     document.getElementById("studentSubMeta").textContent = `${t("accountLabel")}：${user.username}（${user.authType || "本地帳號"}） ｜ ${t("latestLevelLabel")}：${latest}`;
 
-    const cfg = getGeminiConfig();
-    document.getElementById("dashGeminiPill").textContent = cfg.apiKey ? `Gemini: ${cfg.model}` : "AI: 離線 / 本地評估";
+    const dashPill = document.getElementById("dashGeminiPill");
+    if (dashPill && dashPill.textContent.startsWith("Gemini:")) {
+      dashPill.textContent = "AI: Gemma 4 (MCU 專屬)";
+    }
 
     renderHistoryTable(user.history || []);
   }
@@ -2436,7 +2463,11 @@
       const password = document.getElementById("regPassword").value;
 
       if (!email || !displayName || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
-      if (!isEmailAllowedByDomain(email)) { errEl.textContent = I18N[state.lang].errDomain(loadSettings().allowedDomains); errEl.hidden = false; return; }
+      if (!isAllowedMCUEmail(email)) {
+        errEl.textContent = "僅限使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 信箱註冊帳號。";
+        errEl.hidden = false;
+        return;
+      }
       if (password.length < 6) { errEl.textContent = "密碼長度至少需要 6 個字元。"; errEl.hidden = false; return; }
       if (!fb.enabled || !fb.auth) {
         errEl.textContent = "Firebase 尚未初始化完成，請確認 firebase-config.js 與網路連線。";
@@ -2488,6 +2519,11 @@
         return;
       }
       if (!email || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
+      if (!isAllowedMCUEmail(email)) {
+        errEl.textContent = "僅限使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 信箱登入。";
+        errEl.hidden = false;
+        return;
+      }
 
       showLoading("登入 Firebase 中", "正在驗證帳號並同步雲端測驗紀錄…", 45);
       try {
