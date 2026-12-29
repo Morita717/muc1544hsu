@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<!--
+  檔案名稱：teacher.html
+  用途：獨立的「教師管理與研究統計後台」網站（已從學生測驗首頁分離）
+  上線網址（GitHub Pages）：https://morita717.github.io/muc1544hsu/teacher.html
+  說明：共用 style.css 與 firebase-config.js，可從 Firebase Firestore 即時載入全班跨裝置測驗紀錄。
+-->
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CEFR 日語教師管理與研究統計後台 | Teacher Portal</title>
+  <link rel="stylesheet" href="style.css?v=3.1">
+</head>
+<body>
+  <!-- ==================== 教師後台導覽列 ==================== -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="teacher.html" class="brand">
+        <span class="brand-mark" style="background-color: var(--accent);">ADM</span>
+        <span class="brand-text">
+          <strong>CEFR 日語教師管理後台</strong>
+          <small>獨立管理網站・雲端 Firestore 同步</small>
+        </span>
+      </a>
+
+      <div class="header-actions">
+        <a href="index.html" class="btn btn-outline btn-sm">前往學生測驗頁 ↗</a>
+        <button type="button" id="teacherHeaderStatus" class="user-pill">尚未解鎖</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag">TEACHER MANAGEMENT &amp; RESEARCH ANALYTICS</span>
+          <h2>教師管理與研究統計檢視後台</h2>
+          <p>
+            檢視所有受測學生的 CEFR 級別分佈、個別筆試與口說 Can-Do 詳細報告、匯出 Excel 相容 CSV，並管理 Firebase / 評量權重參數。
+          </p>
+        </div>
+
+        <!-- 教師鎖定畫面 -->
+        <div id="teacherLockBox" class="card teacher-lock-card">
+          <h3>進入教師管理檢視</h3>
+          <p class="muted">請輸入教師管理密碼（預設密碼：<code>teacher2026</code>，登入後可於系統設定中更改）。</p>
+          <form id="teacherLoginForm" class="teacher-login-row">
+            <input type="password" id="teacherPinInput" required placeholder="teacher2026" aria-label="教師管理密碼">
+            <button type="submit" class="btn btn-primary">解鎖教師檢視</button>
+          </form>
+          <p id="teacherLoginError" class="form-error" role="alert" hidden style="margin-top: 0.8rem; max-width: 420px;"></p>
+        </div>
+
+        <!-- 教師儀表板內容 -->
+        <div id="teacherDashboardBox" hidden>
+          <!-- Firebase 同步狀態列 -->
+          <div class="card student-bar" style="margin-bottom: 1.25rem;">
+            <div>
+              <strong style="color: var(--primary);">雲端資料庫連線狀態</strong>
+              <p id="teacherFbStatus" class="muted">Firebase：初始化中…</p>
+            </div>
+            <div class="student-actions">
+              <button type="button" id="teacherGoogleAuthBtn" class="btn btn-outline btn-sm" hidden>Google 帳號驗證（同步雲端）</button>
+              <button type="button" id="teacherSyncBtn" class="btn btn-outline btn-sm">重新同步 Firestore</button>
+              <button type="button" id="teacherExportCsvBtn" class="btn btn-primary btn-sm">匯出全部紀錄 (CSV)</button>
+              <button type="button" id="teacherLockBtn" class="btn btn-ghost btn-sm">鎖定後台</button>
+            </div>
+          </div>
+
+          <div class="teacher-toolbar">
+            <div class="teacher-tabs">
+              <button type="button" class="teacher-tab active" data-teacher-tab="overview">班級統計與紀錄</button>
+              <button type="button" class="teacher-tab" data-teacher-tab="settings">系統 / Firebase 設定</button>
+            </div>
+          </div>
+
+          <!-- 子頁籤 1：班級統計與紀錄 -->
+          <div id="teacherOverviewPanel">
+            <div class="teacher-kpi-grid">
+              <div class="card kpi-stat-card">
+                <span>註冊學生總數</span>
+                <strong id="tStatStudents">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>總測驗筆數</span>
+                <strong id="tStatTests">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>平均筆試加權分</span>
+                <strong id="tStatAvg">0%</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>口說完成率</span>
+                <strong id="tStatSpeakRate">0%</strong>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 1.5rem;">
+              <h3 style="margin-bottom: 1rem;">班級 CEFR 級別分佈圖</h3>
+              <div id="teacherDistChart" class="dist-chart"></div>
+            </div>
+
+            <div class="card">
+              <div class="table-filter-row">
+                <input type="search" id="teacherSearchInput" placeholder="搜尋姓名、帳號或信箱...">
+                <select id="teacherLevelFilter" aria-label="篩選 CEFR 級別">
+                  <option value="ALL">所有級別</option>
+                  <option value="Pre-A1">Pre-A1</option>
+                  <option value="A1">A1</option>
+                  <option value="A2">A2</option>
+                  <option value="B1">B1</option>
+                  <option value="B2">B2</option>
+                  <option value="C1">C1</option>
+                  <option value="C2">C2</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="history-table">
+                  <thead>
+                    <tr>
+                      <th>學生姓名 / 帳號</th>
+                      <th>登入方式</th>
+                      <th>測驗時間</th>
+                      <th>細分級</th>
+                      <th>筆試加權</th>
+                      <th>口說 Can-Do</th>
+                      <th>檢視</th>
+                    </tr>
+                  </thead>
+                  <tbody id="teacherTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- 單一學生詳細檢視卡片 -->
+            <div id="teacherDetailDrawer" class="card teacher-detail-drawer" hidden>
+              <div class="history-header">
+                <h3 id="teacherDetailTitle">學生詳細評估紀錄</h3>
+                <button type="button" id="closeTeacherDetailBtn" class="btn btn-ghost btn-sm">關閉</button>
+              </div>
+              <div id="teacherDetailContent"></div>
+            </div>
+          </div>
+
+          <!-- 子頁籤 2：系統 / Firebase 設定 -->
+          <div id="teacherSettingsPanel" class="card" hidden>
+            <h3>系統參數與 Firebase 連線設定</h3>
+            <form id="teacherSettingsForm" class="settings-grid">
+              <div class="form-group">
+                <label for="setFirebaseConfigJson">Firebase Config JSON（選填，可覆蓋 firebase-config.js）</label>
+                <textarea id="setFirebaseConfigJson" rows="6" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+              </div>
+              <div class="form-group">
+                <label for="setAllowedDomain">限制學校信箱網域（選填，逗號分隔，空白代表不限）</label>
+                <input type="text" id="setAllowedDomain" placeholder="例：edu.tw, ac.jp">
+              </div>
+              <div class="form-group">
+                <label for="setNewPin">更新教師管理密碼（空白則維持不變）</label>
+                <input type="password" id="setNewPin" placeholder="輸入新密碼">
+              </div>
+              <div class="form-group">
+                <label for="setWrittenWeight">綜合評定時「筆試 : 口說」權重</label>
+                <select id="setWrittenWeight">
+                  <option value="0.6">60% 筆試 : 40% 口說（推薦・均衡正式）</option>
+                  <option value="0.7">70% 筆試 : 30% 口說（偏重受容讀寫）</option>
+                  <option value="0.5">50% 筆試 : 50% 口說（高度重視口說）</option>
+                </select>
+              </div>
+              <div class="settings-actions">
+                <button type="submit" class="btn btn-primary">儲存教師設定</button>
+                <span id="teacherSettingsSavedMsg" class="status-ok" hidden>✔ 已儲存設定</span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer no-print">
+    <div class="container footer-inner">
+      <p>CEFR 日語教師管理後台（獨立網站版 v3.1）｜與學生測驗頁共用 Firebase Firestore 資料庫。</p>
+    </div>
+  </footer>
+
+  <!-- Loading 讀條遮罩 -->
+  <div id="loadingOverlay" class="loading-overlay no-print" hidden role="status" aria-live="polite" aria-busy="true">
+    <div class="loading-card">
+      <div class="loading-spinner" aria-hidden="true"></div>
+      <h3 id="loadingTitle" class="loading-title">載入中…</h3>
+      <p id="loadingMessage" class="loading-message">請稍候</p>
+      <div class="loading-bar-track" aria-hidden="true">
+        <div id="loadingProgressBar" class="loading-bar-fill" style="width: 45%"></div>
+      </div>
+      <span id="loadingPercent" class="loading-percent">45%</span>
+    </div>
+  </div>
+
+  <!-- Firebase v10 Compat SDK -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="firebase-config.js?v=3.1" defer></script>
+  <script src="teacher.js?v=3.1" defer></script>
+</body>
+</html>

@@ -2437,7 +2437,8 @@ Return strictly JSON:
     });
     document.getElementById("exportCsvAuthBtn").addEventListener("click", exportAllRecordsToCSV);
     document.getElementById("exportCsvDashBtn").addEventListener("click", exportAllRecordsToCSV);
-    document.getElementById("teacherExportCsvBtn").addEventListener("click", exportAllRecordsToCSV);
+    const tExpBtn = document.getElementById("teacherExportCsvBtn");
+    if (tExpBtn) tExpBtn.addEventListener("click", exportAllRecordsToCSV);
 
     // AI Provider / Key 設定（Mercury OpenAI 相容 / Gemini）
     function persistAiForm() {
@@ -2535,76 +2536,78 @@ Return strictly JSON:
       }
     });
 
-    // 教師後台事件
-    document.getElementById("teacherLoginForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const pin = document.getElementById("teacherPinInput").value;
-      const errEl = document.getElementById("teacherLoginError");
-      if (pin !== loadSettings().teacherPin) {
-        errEl.textContent = "密碼錯誤，請再試一次（預設：teacher2026）。";
-        errEl.hidden = false;
-        return;
-      }
-      errEl.hidden = true;
-      state.teacherUnlocked = true;
-      document.getElementById("teacherLockBox").hidden = true;
-      document.getElementById("teacherDashboardBox").hidden = false;
-      document.getElementById("teacherPinInput").value = "";
-      if (fb.enabled && fb.currentUid) {
-        showLoading("同步雲端資料庫中", "正在從 Firebase Firestore 載入班級紀錄…", 50);
-        try { await syncAllCloudRecordsToTeacher(); } finally { hideLoading(); }
-      }
-      renderTeacherDashboard();
-    });
-
-    document.getElementById("teacherLockBtn").addEventListener("click", () => {
-      state.teacherUnlocked = false;
-      document.getElementById("teacherLockBox").hidden = false;
-      document.getElementById("teacherDashboardBox").hidden = true;
-    });
-
-    document.querySelectorAll(".teacher-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        const mode = tab.dataset.teacherTab;
-        document.querySelectorAll(".teacher-tab").forEach((b) => b.classList.toggle("active", b === tab));
-        document.getElementById("teacherOverviewPanel").hidden = mode !== "overview";
-        document.getElementById("teacherSettingsPanel").hidden = mode !== "settings";
-      });
-    });
-
-    document.getElementById("teacherSearchInput").addEventListener("input", renderTeacherDashboard);
-    document.getElementById("teacherLevelFilter").addEventListener("change", renderTeacherDashboard);
-    document.getElementById("closeTeacherDetailBtn").addEventListener("click", () => {
-      document.getElementById("teacherDetailDrawer").hidden = true;
-    });
-
-    document.getElementById("teacherSettingsForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const s = loadSettings();
-      s.googleClientId = document.getElementById("setGoogleClientId").value.trim();
-      s.allowedDomains = document.getElementById("setAllowedDomain").value.trim();
-      s.writtenWeight = Number(document.getElementById("setWrittenWeight").value) || 0.6;
-      const newPin = document.getElementById("setNewPin").value.trim();
-      if (newPin) s.teacherPin = newPin;
-      const fbRaw = (document.getElementById("setFirebaseConfigJson")?.value || "").trim();
-      if (fbRaw) {
-        try {
-          const parsed = JSON.parse(fbRaw);
-          if (!parsed.apiKey || !parsed.projectId) throw new Error("缺少 apiKey 或 projectId");
-          localStorage.setItem("jp_cefr_firebase_cfg_v2", JSON.stringify(parsed));
-          initFirebase();
-        } catch (err) {
-          alert(`Firebase Config JSON 格式有誤：${err.message}`);
+    // 教師後台已分離至獨立頁面 teacher.html，僅於存在對應元素時綁定
+    if (document.getElementById("teacherLoginForm")) {
+      document.getElementById("teacherLoginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const pin = document.getElementById("teacherPinInput").value;
+        const errEl = document.getElementById("teacherLoginError");
+        if (pin !== loadSettings().teacherPin) {
+          errEl.textContent = "密碼錯誤，請再試一次（預設：teacher2026）。";
+          errEl.hidden = false;
           return;
         }
-      }
-      saveSettings(s);
-      document.getElementById("setNewPin").value = "";
-      const savedMsg = document.getElementById("teacherSettingsSavedMsg");
-      savedMsg.hidden = false;
-      setTimeout(() => { savedMsg.hidden = true; }, 2500);
-      initGoogleSignInButton();
-    });
+        errEl.hidden = true;
+        state.teacherUnlocked = true;
+        document.getElementById("teacherLockBox").hidden = true;
+        document.getElementById("teacherDashboardBox").hidden = false;
+        document.getElementById("teacherPinInput").value = "";
+        if (fb.enabled && fb.currentUid) {
+          showLoading("同步雲端資料庫中", "正在從 Firebase Firestore 載入班級紀錄…", 50);
+          try { await syncAllCloudRecordsToTeacher(); } finally { hideLoading(); }
+        }
+        renderTeacherDashboard();
+      });
+
+      document.getElementById("teacherLockBtn").addEventListener("click", () => {
+        state.teacherUnlocked = false;
+        document.getElementById("teacherLockBox").hidden = false;
+        document.getElementById("teacherDashboardBox").hidden = true;
+      });
+
+      document.querySelectorAll(".teacher-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const mode = tab.dataset.teacherTab;
+          document.querySelectorAll(".teacher-tab").forEach((b) => b.classList.toggle("active", b === tab));
+          document.getElementById("teacherOverviewPanel").hidden = mode !== "overview";
+          document.getElementById("teacherSettingsPanel").hidden = mode !== "settings";
+        });
+      });
+
+      document.getElementById("teacherSearchInput").addEventListener("input", renderTeacherDashboard);
+      document.getElementById("teacherLevelFilter").addEventListener("change", renderTeacherDashboard);
+      document.getElementById("closeTeacherDetailBtn").addEventListener("click", () => {
+        document.getElementById("teacherDetailDrawer").hidden = true;
+      });
+
+      document.getElementById("teacherSettingsForm").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const s = loadSettings();
+        s.googleClientId = document.getElementById("setGoogleClientId").value.trim();
+        s.allowedDomains = document.getElementById("setAllowedDomain").value.trim();
+        s.writtenWeight = Number(document.getElementById("setWrittenWeight").value) || 0.6;
+        const newPin = document.getElementById("setNewPin").value.trim();
+        if (newPin) s.teacherPin = newPin;
+        const fbRaw = (document.getElementById("setFirebaseConfigJson")?.value || "").trim();
+        if (fbRaw) {
+          try {
+            const parsed = JSON.parse(fbRaw);
+            if (!parsed.apiKey || !parsed.projectId) throw new Error("缺少 apiKey 或 projectId");
+            localStorage.setItem("jp_cefr_firebase_cfg_v2", JSON.stringify(parsed));
+            initFirebase();
+          } catch (err) {
+            alert(`Firebase Config JSON 格式有誤：${err.message}`);
+            return;
+          }
+        }
+        saveSettings(s);
+        document.getElementById("setNewPin").value = "";
+        const savedMsg = document.getElementById("teacherSettingsSavedMsg");
+        savedMsg.hidden = false;
+        setTimeout(() => { savedMsg.hidden = true; }, 2500);
+        initGoogleSignInButton();
+      });
+    }
   }
 
   function init() {

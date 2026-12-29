@@ -1,0 +1,376 @@
+/* ==========================================================================
+   teacher.js — 獨立教師管理與研究統計後台邏輯 (v3.1)
+   與學生測驗頁完全分離，但共用相同的 localStorage 鍵值與 Firebase Firestore 集合。
+   ========================================================================== */
+
+(() => {
+  "use strict";
+
+  const STORAGE_KEYS = {
+    USERS: "jp_cefr_users_v2",
+    SETTINGS: "jp_cefr_settings_v2",
+    FB_CFG: "jp_cefr_firebase_cfg_v2"
+  };
+
+  const DEFAULT_SETTINGS = {
+    allowedDomains: "",
+    teacherPin: "teacher2026",
+    writtenWeight: 0.6
+  };
+
+  const LEVEL_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
+  const DIST_KEYS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
+
+  const fb = { enabled: false, auth: null, db: null, user: null };
+  let teacherUnlocked = false;
+
+  function loadSettings() {
+    try {
+      return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || "{}")) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
+  }
+  function saveSettings(s) { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(s)); }
+
+  function loadUsers() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || "{}"); } catch { return {}; }
+  }
+  function saveUsers(u) { localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(u)); }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;")
+      .replaceAll("'", "&#39;");
+  }
+
+  function showLoading(title, message, pct = 45) {
+    const ov = document.getElementById("loadingOverlay");
+    document.getElementById("loadingTitle").textContent = title;
+    document.getElementById("loadingMessage").textContent = message;
+    document.getElementById("loadingProgressBar").style.width = `${pct}%`;
+    document.getElementById("loadingPercent").textContent = `${pct}%`;
+    ov.hidden = false;
+  }
+  function hideLoading() {
+    document.getElementById("loadingOverlay").hidden = true;
+  }
+
+  function getActiveFirebaseConfig() {
+    const saved = localStorage.getItem(STORAGE_KEYS.FB_CFG);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.apiKey && parsed.projectId) return parsed;
+      } catch { /* ignore */ }
+    }
+    if (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.apiKey && window.FIREBASE_CONFIG.projectId) {
+      return window.FIREBASE_CONFIG;
+    }
+    return null;
+  }
+
+  function initFirebase() {
+    const cfg = getActiveFirebaseConfig();
+    const statusEl = document.getElementById("teacherFbStatus");
+    const gBtn = document.getElementById("teacherGoogleAuthBtn");
+    if (!cfg || !window.firebase) {
+      fb.enabled = false;
+      statusEl.textContent = "Firebase：尚未設定（目前僅顯示本機資料）";
+      if (gBtn) gBtn.hidden = true;
+      return;
+    }
+    try {
+      const app = window.firebase.apps && window.firebase.apps.length
+        ? window.firebase.app()
+        : window.firebase.initializeApp(cfg);
+      fb.auth = app.auth();
+      fb.db = app.firestore();
+      fb.enabled = true;
+
+      fb.auth.onAuthStateChanged(async (user) => {
+        fb.user = user || null;
+        if (user) {
+          statusEl.textContent = `✔ Firebase 已連線（專案：${cfg.projectId}）｜目前帳號：${user.email || user.uid}`;
+          if (gBtn) gBtn.hidden = true;
+          if (teacherUnlocked) {
+            await syncAllCloudRecords();
+            renderDashboard();
+          }
+        } else {
+          statusEl.textContent = `Firebase 已就緒（專案：${cfg.projectId}），請點選「Google 帳號驗證」以讀取雲端班級資料。`;
+          if (gBtn) gBtn.hidden = false;
+        }
+      });
+    } catch (err) {
+      fb.enabled = false;
+      statusEl.textContent = `✘ Firebase 初始化失敗：${err.message}`;
+    }
+  }
+
+  async function syncAllCloudRecords() {
+    if (!fb.enabled || !fb.db || !fb.user) return;
+    showLoading("同步雲端資料中", "正在從 Firebase Firestore 讀取所有學生測驗紀錄…", 55);
+    try {
+      const snap = await fb.db.collection("assessments").get();
+      const users = loadUsers();
+      snap.forEach((doc) => {
+        const d = doc.data();
+        const key = String(d.email || d.uid || "").toLowerCase();
+        if (!key) return;
+        if (!users[key]) {
+          users[key] = {
+            uid: d.uid,
+            username: d.email || d.uid,
+            displayName: d.displayName || "學生",
+            authType: d.authType || "Firebase",
+            background: d.background || "",
+            createdAt: d.createdAt || new Date().toISOString(),
+            history: []
+          };
+        }
+        users[key].history = users[key].history || [];
+        if (!users[key].history.some((x) => x.reportId && x.reportId === d.reportId)) {
+          users[key].history.push(d);
+        }
+      });
+      Object.values(users).forEach((u) => {
+        if (u.history) u.history.sort((a, b) => String(b.dateStr || "").localeCompare(String(a.dateStr || "")));
+      });
+      saveUsers(users);
+    } catch (err) {
+      alert(`讀取 Firestore 失敗：${err.message}\n（請確認已完成 Google 登入且 Firestore Rules 允許讀取）`);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  function exportAllRecordsToCSV() {
+    const users = Object.values(loadUsers());
+    const rows = [[
+      "ReportID", "AccountID", "DisplayName", "AuthType", "Background", "DateTime",
+      "CEFR_SubLevel", "CEFR_MajorLevel", "WrittenCorrect", "WrittenTotal", "WrittenWeighted(%)", "Consistency",
+      "SpeakingTotal(/20)", "Task(/5)", "Fluency(/5)", "Range(/5)", "Register(/5)", "SpeakingLevel",
+      "A1", "A2", "B1", "B2", "C1", "C2"
+    ]];
+
+    users.forEach((u) => {
+      (u.history || []).forEach((h) => {
+        rows.push([
+          h.reportId || "", u.username, u.displayName, u.authType || "Firebase", u.background || "", h.dateStr,
+          h.subLevel || h.level, h.level, h.correct, h.total, h.weightedPct ?? h.pct, h.consistency ?? "",
+          h.speaking?.total ?? "", h.speaking?.task ?? "", h.speaking?.fluency ?? "", h.speaking?.range ?? "", h.speaking?.register ?? "", h.speaking?.estimatedLevel ?? "",
+          h.byLevel?.A1 ?? 0, h.byLevel?.A2 ?? 0, h.byLevel?.B1 ?? 0, h.byLevel?.B2 ?? 0, h.byLevel?.C1 ?? 0, h.byLevel?.C2 ?? 0
+        ]);
+      });
+    });
+
+    if (rows.length === 1) {
+      alert("目前尚無任何測驗紀錄可供匯出。");
+      return;
+    }
+
+    const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CEFR_Japanese_Teacher_Export_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function renderDashboard() {
+    const users = Object.values(loadUsers());
+    const allRecords = [];
+    users.forEach((u) => {
+      (u.history || []).forEach((h, hIdx) => {
+        allRecords.push({ user: u, rec: h, recKey: `${String(u.username).toLowerCase()}::${hIdx}` });
+      });
+    });
+
+    const totalTests = allRecords.length;
+    const avgWritten = totalTests ? Math.round(allRecords.reduce((s, r) => s + (r.rec.weightedPct ?? r.rec.pct), 0) / totalTests) : 0;
+    const speakCount = allRecords.filter((r) => Boolean(r.rec.speaking)).length;
+    const speakRate = totalTests ? Math.round((speakCount / totalTests) * 100) : 0;
+
+    document.getElementById("tStatStudents").textContent = String(users.length);
+    document.getElementById("tStatTests").textContent = String(totalTests);
+    document.getElementById("tStatAvg").textContent = `${avgWritten}%`;
+    document.getElementById("tStatSpeakRate").textContent = `${speakRate}%`;
+
+    const distCounts = Object.fromEntries(DIST_KEYS.map((k) => [k, 0]));
+    allRecords.forEach((r) => {
+      const m = r.rec.level || "Pre-A1";
+      distCounts[DIST_KEYS.includes(m) ? m : "Pre-A1"] += 1;
+    });
+    const maxCount = Math.max(1, ...Object.values(distCounts));
+
+    document.getElementById("teacherDistChart").innerHTML = DIST_KEYS.map((k) => {
+      const cnt = distCounts[k];
+      const hPct = Math.round((cnt / maxCount) * 100);
+      return `<div class="dist-col">
+        <span class="dist-count">${cnt}</span>
+        <div class="dist-bar-wrap"><div class="dist-bar" style="height:${hPct}%"></div></div>
+        <span class="dist-label">${k}</span>
+      </div>`;
+    }).join("");
+
+    const q = (document.getElementById("teacherSearchInput").value || "").trim().toLowerCase();
+    const lvlFilter = document.getElementById("teacherLevelFilter").value;
+    const filtered = allRecords.filter(({ user, rec }) => {
+      const matchText = !q || String(user.displayName).toLowerCase().includes(q) || String(user.username).toLowerCase().includes(q);
+      const matchLvl = lvlFilter === "ALL" || rec.level === lvlFilter;
+      return matchText && matchLvl;
+    });
+
+    const tbody = document.getElementById("teacherTableBody");
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="muted">目前沒有符合篩選條件的測驗紀錄。</td></tr>`;
+    } else {
+      tbody.innerHTML = filtered.map(({ user, rec, recKey }) => `<tr>
+        <td><strong>${escapeHtml(user.displayName)}</strong><br><small class="muted">${escapeHtml(user.username)}</small></td>
+        <td>${escapeHtml(user.authType || "Firebase")}</td>
+        <td>${escapeHtml(rec.dateStr)}</td>
+        <td><span class="level-tag-sm">${escapeHtml(rec.subLevel || rec.level)}</span></td>
+        <td>${rec.weightedPct ?? rec.pct}% (${rec.correct}/${rec.total})</td>
+        <td>${rec.speaking ? `${rec.speaking.total}/20 (${rec.speaking.estimatedLevel})` : "—"}</td>
+        <td><button type="button" class="btn btn-outline btn-sm teacher-view-btn" data-rec-key="${escapeHtml(recKey)}">檢視報告</button></td>
+      </tr>`).join("");
+
+      tbody.querySelectorAll(".teacher-view-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const hit = filtered.find((x) => x.recKey === btn.dataset.recKey);
+          if (hit) openDetailDrawer(hit.user, hit.rec);
+        });
+      });
+    }
+
+    const s = loadSettings();
+    document.getElementById("setAllowedDomain").value = s.allowedDomains || "";
+    document.getElementById("setWrittenWeight").value = String(s.writtenWeight || 0.6);
+    const activeCfg = getActiveFirebaseConfig();
+    document.getElementById("setFirebaseConfigJson").value = activeCfg ? JSON.stringify(activeCfg, null, 2) : "";
+  }
+
+  function openDetailDrawer(user, rec) {
+    const drawer = document.getElementById("teacherDetailDrawer");
+    drawer.hidden = false;
+    document.getElementById("teacherDetailTitle").textContent = `${user.displayName}（${user.username}）— ${rec.subLevel || rec.level}`;
+    const spHtml = rec.speaking
+      ? `<div class="speaking-feedback-box" style="margin-top:0.85rem;">
+           <p><strong>口說 Can-Do (${escapeHtml(rec.speaking.method)})：</strong>總分 ${rec.speaking.total}/20（課題 ${rec.speaking.task}｜流暢 ${rec.speaking.fluency}｜語彙文法 ${rec.speaking.range}｜語用敬語 ${rec.speaking.register}）</p>
+           <p style="margin-top:0.4rem;"><strong>評語：</strong>${escapeHtml(rec.speaking.feedback)}</p>
+           <p class="muted" style="margin-top:0.4rem;"><strong>轉寫：</strong><span lang="ja">${escapeHtml(rec.speaking.transcript)}</span></p>
+         </div>`
+      : `<p class="muted" style="margin-top:0.75rem;">此筆紀錄未包含口說 Can-Do 實測。</p>`;
+
+    document.getElementById("teacherDetailContent").innerHTML = `
+      <p><strong>報告編號：</strong><code>${escapeHtml(rec.reportId || "—")}</code> ｜ <strong>時間：</strong>${escapeHtml(rec.dateStr)} ｜ <strong>一致性：</strong>${escapeHtml(rec.consistency ?? "—")}</p>
+      <p><strong>筆試表現：</strong>答對 ${rec.correct}/${rec.total}（加權 ${rec.weightedPct ?? rec.pct}%）｜ 各級：${LEVEL_ORDER.map((l) => `${l}:${rec.byLevel?.[l] ?? 0}`).join(" / ")}</p>
+      ${spHtml}
+    `;
+    drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function bindEvents() {
+    document.getElementById("teacherLoginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pin = document.getElementById("teacherPinInput").value;
+      const errEl = document.getElementById("teacherLoginError");
+      if (pin !== loadSettings().teacherPin) {
+        errEl.textContent = "密碼錯誤，請再試一次（預設：teacher2026）。";
+        errEl.hidden = false;
+        return;
+      }
+      errEl.hidden = true;
+      teacherUnlocked = true;
+      document.getElementById("teacherLockBox").hidden = true;
+      document.getElementById("teacherDashboardBox").hidden = false;
+      document.getElementById("teacherHeaderStatus").textContent = "已解鎖";
+      document.getElementById("teacherHeaderStatus").classList.add("logged-in");
+      document.getElementById("teacherPinInput").value = "";
+      if (fb.enabled && fb.user) await syncAllCloudRecords();
+      renderDashboard();
+    });
+
+    document.getElementById("teacherLockBtn").addEventListener("click", () => {
+      teacherUnlocked = false;
+      document.getElementById("teacherLockBox").hidden = false;
+      document.getElementById("teacherDashboardBox").hidden = true;
+      document.getElementById("teacherHeaderStatus").textContent = "尚未解鎖";
+      document.getElementById("teacherHeaderStatus").classList.remove("logged-in");
+    });
+
+    document.getElementById("teacherGoogleAuthBtn").addEventListener("click", async () => {
+      if (!fb.enabled || !fb.auth) return;
+      try {
+        await fb.auth.signInWithPopup(new window.firebase.auth.GoogleAuthProvider());
+      } catch (err) {
+        alert(`Google 驗證失敗：${err.message}`);
+      }
+    });
+
+    document.getElementById("teacherSyncBtn").addEventListener("click", async () => {
+      if (!fb.enabled || !fb.user) {
+        alert("請先點選「Google 帳號驗證」登入 Firebase 後再同步雲端資料。");
+        return;
+      }
+      await syncAllCloudRecords();
+      renderDashboard();
+    });
+
+    document.getElementById("teacherExportCsvBtn").addEventListener("click", exportAllRecordsToCSV);
+
+    document.querySelectorAll(".teacher-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        const mode = tab.dataset.teacherTab;
+        document.querySelectorAll(".teacher-tab").forEach((b) => b.classList.toggle("active", b === tab));
+        document.getElementById("teacherOverviewPanel").hidden = mode !== "overview";
+        document.getElementById("teacherSettingsPanel").hidden = mode !== "settings";
+      });
+    });
+
+    document.getElementById("teacherSearchInput").addEventListener("input", renderDashboard);
+    document.getElementById("teacherLevelFilter").addEventListener("change", renderDashboard);
+    document.getElementById("closeTeacherDetailBtn").addEventListener("click", () => {
+      document.getElementById("teacherDetailDrawer").hidden = true;
+    });
+
+    document.getElementById("teacherSettingsForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const s = loadSettings();
+      s.allowedDomains = document.getElementById("setAllowedDomain").value.trim();
+      s.writtenWeight = Number(document.getElementById("setWrittenWeight").value) || 0.6;
+      const newPin = document.getElementById("setNewPin").value.trim();
+      if (newPin) s.teacherPin = newPin;
+      const fbRaw = (document.getElementById("setFirebaseConfigJson").value || "").trim();
+      if (fbRaw) {
+        try {
+          const parsed = JSON.parse(fbRaw);
+          if (!parsed.apiKey || !parsed.projectId) throw new Error("缺少 apiKey 或 projectId");
+          localStorage.setItem(STORAGE_KEYS.FB_CFG, JSON.stringify(parsed));
+          initFirebase();
+        } catch (err) {
+          alert(`Firebase Config JSON 格式有誤：${err.message}`);
+          return;
+        }
+      }
+      saveSettings(s);
+      document.getElementById("setNewPin").value = "";
+      const msg = document.getElementById("teacherSettingsSavedMsg");
+      msg.hidden = false;
+      setTimeout(() => { msg.hidden = true; }, 2500);
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    bindEvents();
+    initFirebase();
+  });
+})();

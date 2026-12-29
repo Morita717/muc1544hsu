@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="pageTitle">CEFR 日語能力正式診斷與教學研究平台 | 日本語CEFRガイド＆実測</title>
   <meta name="description" content="CEFR 歐洲語言共同參考架構完整介紹、日語筆試＋口說 Can-Do 實測、Gemini AI 評分串接與教師管理檢視平台。">
-  <link rel="stylesheet" href="style.css?v=2.5">
+  <link rel="stylesheet" href="style.css?v=3.1">
   <!-- Google Identity Services (GIS)：僅在有網路且設定 Client ID 時啟用，離線不影響頁面運作 -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -37,7 +37,6 @@
         <a href="#steps" data-i18n="navSteps">完整認識步驟</a>
         <a href="#levels" data-i18n="navLevels">A1–C2 級別表</a>
         <a href="#assessment" data-i18n="navTest">登入與綜合實測</a>
-        <a href="#teacherSection" data-i18n="navTeacher">教師管理</a>
       </nav>
 
       <div class="header-actions">
@@ -66,7 +65,6 @@
           <div class="hero-cta">
             <a href="#origin" class="btn btn-primary" data-i18n="heroBtnLearn">開始認識 CEFR</a>
             <a href="#assessment" class="btn btn-outline" data-i18n="heroBtnTest">登入並參加綜合實測</a>
-            <a href="#teacherSection" class="btn btn-ghost" data-i18n="heroBtnTeacher">教師管理後台</a>
           </div>
           <p class="privacy-note" data-i18n="heroPrivacy">
             ※ 學生基本資料與成績預設僅儲存於本機瀏覽器（localStorage）；僅在主動啟用 Gemini 評分或 AI 出題時，會透過使用者設定的 API 金鑰呼叫 Google Gemini 服務。
@@ -505,147 +503,6 @@
       </div>
     </section>
 
-    <!-- ==================== 6. 教師管理檢視畫面 ==================== -->
-    <section id="teacherSection" class="section no-print">
-      <div class="container">
-        <div class="section-header">
-          <span class="section-tag" data-i18n="teacherTag">PART 05 · TEACHER MANAGEMENT VIEW</span>
-          <h2 data-i18n="teacherTitle">教師管理與研究統計檢視後台</h2>
-          <p data-i18n="teacherSubtitle">
-            檢視所有受測學生的 CEFR 分佈、個別筆試與口說 Can-Do 報告、匯出研究用 CSV，並設定 Google OAuth / 學校信箱網域。
-          </p>
-        </div>
-
-        <!-- 教師鎖定畫面 -->
-        <div id="teacherLockBox" class="card teacher-lock-card">
-          <h3 data-i18n="teacherLockTitle">進入教師管理檢視</h3>
-          <p class="muted" data-i18n="teacherLockDesc">請輸入教師管理密碼（預設密碼：<code>teacher2026</code>，登入後可於設定中更改）。</p>
-          <form id="teacherLoginForm" class="teacher-login-row">
-            <input type="password" id="teacherPinInput" required placeholder="teacher2026" aria-label="教師管理密碼">
-            <button type="submit" class="btn btn-primary" data-i18n="btnEnterTeacher">解鎖教師檢視</button>
-          </form>
-          <p id="teacherLoginError" class="form-error" role="alert" hidden style="margin-top: 0.8rem; max-width: 420px;"></p>
-        </div>
-
-        <!-- 教師儀表板內容 -->
-        <div id="teacherDashboardBox" hidden>
-          <div class="teacher-toolbar">
-            <div class="teacher-tabs">
-              <button type="button" class="teacher-tab active" data-teacher-tab="overview" data-i18n="tTabOverview">班級統計與紀錄</button>
-              <button type="button" class="teacher-tab" data-teacher-tab="settings" data-i18n="tTabSettings">系統 / OAuth 設定</button>
-            </div>
-            <div class="student-actions">
-              <button type="button" id="teacherExportCsvBtn" class="btn btn-primary btn-sm" data-i18n="btnExportCsv">匯出全部學生紀錄 (CSV)</button>
-              <button type="button" id="teacherLockBtn" class="btn btn-ghost btn-sm" data-i18n="btnLockTeacher">鎖定後台</button>
-            </div>
-          </div>
-
-          <!-- 子頁籤 1：統計與紀錄 -->
-          <div id="teacherOverviewPanel">
-            <div class="teacher-kpi-grid">
-              <div class="card kpi-stat-card">
-                <span data-i18n="tKpiStudents">註冊學生總數</span>
-                <strong id="tStatStudents">0</strong>
-              </div>
-              <div class="card kpi-stat-card">
-                <span data-i18n="tKpiTests">總測驗筆數</span>
-                <strong id="tStatTests">0</strong>
-              </div>
-              <div class="card kpi-stat-card">
-                <span data-i18n="tKpiAvg">平均筆試加權分</span>
-                <strong id="tStatAvg">0%</strong>
-              </div>
-              <div class="card kpi-stat-card">
-                <span data-i18n="tKpiSpeakRate">口說完成率</span>
-                <strong id="tStatSpeakRate">0%</strong>
-              </div>
-            </div>
-
-            <div class="card" style="margin-bottom: 1.5rem;">
-              <h3 style="margin-bottom: 1rem;" data-i18n="tDistTitle">班級 CEFR 級別分佈圖</h3>
-              <div id="teacherDistChart" class="dist-chart"></div>
-            </div>
-
-            <div class="card">
-              <div class="table-filter-row">
-                <input type="search" id="teacherSearchInput" placeholder="搜尋姓名、帳號或信箱...">
-                <select id="teacherLevelFilter" aria-label="篩選 CEFR 級別">
-                  <option value="ALL">所有級別</option>
-                  <option value="Pre-A1">Pre-A1</option>
-                  <option value="A1">A1</option>
-                  <option value="A2">A2</option>
-                  <option value="B1">B1</option>
-                  <option value="B2">B2</option>
-                  <option value="C1">C1</option>
-                  <option value="C2">C2</option>
-                </select>
-              </div>
-
-              <div class="table-wrap">
-                <table class="history-table">
-                  <thead>
-                    <tr>
-                      <th data-i18n="tColStudent">學生姓名 / 帳號</th>
-                      <th data-i18n="tColType">登入方式</th>
-                      <th data-i18n="tColDate">測驗時間</th>
-                      <th data-i18n="tColLevel">細分級</th>
-                      <th data-i18n="tColWritten">筆試加權</th>
-                      <th data-i18n="tColSpeaking">口說 Can-Do</th>
-                      <th data-i18n="tColAction">檢視</th>
-                    </tr>
-                  </thead>
-                  <tbody id="teacherTableBody"></tbody>
-                </table>
-              </div>
-            </div>
-
-            <!-- 單一學生詳細檢視彈窗卡片 -->
-            <div id="teacherDetailDrawer" class="card teacher-detail-drawer" hidden>
-              <div class="history-header">
-                <h3 id="teacherDetailTitle">學生詳細評估紀錄</h3>
-                <button type="button" id="closeTeacherDetailBtn" class="btn btn-ghost btn-sm">關閉</button>
-              </div>
-              <div id="teacherDetailContent"></div>
-            </div>
-          </div>
-
-          <!-- 子頁籤 2：系統 / OAuth 設定 -->
-          <div id="teacherSettingsPanel" class="card" hidden>
-            <h3 data-i18n="tSetTitle">Google 學校帳號 OAuth 與測驗參數設定</h3>
-            <form id="teacherSettingsForm" class="settings-grid">
-              <div class="form-group">
-                <label for="setFirebaseConfigJson">Firebase Config JSON（選填，可直接貼上取代 firebase-config.js）</label>
-                <textarea id="setFirebaseConfigJson" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
-              </div>
-              <div class="form-group">
-                <label for="setGoogleClientId" data-i18n="tSetClientId">Google OAuth 2.0 Client ID（選填，用於正式 Google 登入按鈕）</label>
-                <input type="text" id="setGoogleClientId" placeholder="1234567890-xxxx.apps.googleusercontent.com">
-              </div>
-              <div class="form-group">
-                <label for="setAllowedDomain" data-i18n="tSetDomain">限制學校信箱網域（選填，逗號分隔，空白代表不限）</label>
-                <input type="text" id="setAllowedDomain" placeholder="例：edu.tw, ac.jp">
-              </div>
-              <div class="form-group">
-                <label for="setNewPin" data-i18n="tSetPin">更新教師管理密碼（空白則維持不變）</label>
-                <input type="password" id="setNewPin" placeholder="輸入新密碼">
-              </div>
-              <div class="form-group">
-                <label for="setWrittenWeight" data-i18n="tSetWeight">綜合評定時「筆試 : 口說」權重</label>
-                <select id="setWrittenWeight">
-                  <option value="0.6">60% 筆試 : 40% 口說（推薦・均衡正式）</option>
-                  <option value="0.7">70% 筆試 : 30% 口說（偏重受容讀寫）</option>
-                  <option value="0.5">50% 筆試 : 50% 口說（高度重視口說）</option>
-                </select>
-              </div>
-              <div class="settings-actions">
-                <button type="submit" class="btn btn-primary" data-i18n="btnSaveSettings">儲存教師設定</button>
-                <span id="teacherSettingsSavedMsg" class="status-ok" hidden>✔ 已儲存設定</span>
-              </div>
-            </form>
-          </div>
-        </div>
-      </div>
-    </section>
   </main>
 
   <!-- ==================== 頁尾 ==================== -->
@@ -677,7 +534,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.0" defer></script>
-  <script src="app.js?v=3.0" defer></script>
+  <script src="firebase-config.js?v=3.1" defer></script>
+  <script src="app.js?v=3.1" defer></script>
 </body>
 </html>
