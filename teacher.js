@@ -68,19 +68,22 @@
   }
 
   async function pushCloudSettings(s) {
-    if (!fb.enabled || !fb.db || !fb.user) return false;
+    const activeUser = fb.user || fb.auth?.currentUser || null;
+    if (!fb.enabled || !fb.db || !activeUser) {
+      return { ok: false, error: "尚未登入 Firebase 帳號" };
+    }
     try {
       await fb.db.collection("settings").doc("global").set({
         teacherPinHash: s.teacherPinHash || hashTeacherPin(s.teacherPin),
         writtenWeight: Number(s.writtenWeight) || 0.6,
         allowedDomains: s.allowedDomains || "",
-        updatedBy: fb.user.email || fb.user.uid,
+        updatedBy: activeUser.email || activeUser.uid,
         updatedAt: new Date().toISOString()
       }, { merge: true });
-      return true;
+      return { ok: true };
     } catch (err) {
       console.warn("Cloud settings push failed:", err);
-      return false;
+      return { ok: false, error: err?.message || String(err) };
     }
   }
 
@@ -426,22 +429,26 @@
         try {
           const parsed = JSON.parse(fbRaw);
           if (!parsed.apiKey || !parsed.projectId) throw new Error("缺少 apiKey 或 projectId");
-          localStorage.setItem(STORAGE_KEYS.FB_CFG, JSON.stringify(parsed));
-          initFirebase();
+          const prevRaw = localStorage.getItem(STORAGE_KEYS.FB_CFG) || "";
+          const nextRaw = JSON.stringify(parsed);
+          if (nextRaw !== prevRaw || !fb.enabled) {
+            localStorage.setItem(STORAGE_KEYS.FB_CFG, nextRaw);
+            if (!fb.enabled) initFirebase();
+          }
         } catch (err) {
           alert(`Firebase Config JSON 格式有誤：${err.message}`);
           return;
         }
       }
       saveSettings(s);
-      const synced = await pushCloudSettings(s);
+      const syncRes = await pushCloudSettings(s);
       document.getElementById("setNewPin").value = "";
       const msg = document.getElementById("teacherSettingsSavedMsg");
-      msg.textContent = synced
+      msg.textContent = syncRes.ok
         ? "✔ 已儲存並同步至 Firebase（所有手機／電腦皆套用新密碼）"
-        : "✔ 已儲存於本機（若要跨手機同步，請先點上方「Google 帳號驗證」再儲存一次）";
+        : `⚠ 已存於本機，但雲端同步失敗：${syncRes.error}`;
       msg.hidden = false;
-      setTimeout(() => { msg.hidden = true; }, 3500);
+      setTimeout(() => { msg.hidden = true; }, 6000);
     });
   }
 
