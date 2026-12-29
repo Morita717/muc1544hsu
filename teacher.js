@@ -21,6 +21,10 @@
   const LEVEL_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
   const DIST_KEYS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
 
+  const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
+  let aiDrafts = [];
+  let cloudQuestions = [];
+
   const fb = { enabled: false, auth: null, db: null, user: null };
   let teacherUnlocked = false;
 
@@ -332,9 +336,17 @@
         const mode = tab.dataset.teacherTab;
         document.querySelectorAll(".teacher-tab").forEach((b) => b.classList.toggle("active", b === tab));
         document.getElementById("teacherOverviewPanel").hidden = mode !== "overview";
+        document.getElementById("teacherBankPanel").hidden = mode !== "bank";
         document.getElementById("teacherSettingsPanel").hidden = mode !== "settings";
+        if (mode === "bank") {
+          updateBankSummary();
+          if (fb.enabled && fb.user) loadCloudQuestionBank();
+        }
       });
     });
+
+    document.getElementById("generateAiDraftsBtn").addEventListener("click", generateAiDraftQuestions);
+    document.getElementById("refreshCloudBankBtn").addEventListener("click", loadCloudQuestionBank);
 
     document.getElementById("teacherSearchInput").addEventListener("input", renderDashboard);
     document.getElementById("teacherLevelFilter").addEventListener("change", renderDashboard);
@@ -369,8 +381,193 @@
     });
   }
 
+  function updateBankSummary() {
+    const coreCount = Array.isArray(window.CURATED_QUESTION_BANK) ? window.CURATED_QUESTION_BANK.length : 0;
+    const el = document.getElementById("bankSummaryText");
+    if (el) el.textContent = `核心校正題庫：${coreCount} 題（A1–C2 各 10 題）｜已發布雲端 AI 審查題：${cloudQuestions.length} 題`;
+  }
+
+  async function loadCloudQuestionBank() {
+    updateBankSummary();
+    const listEl = document.getElementById("publishedBankList");
+    if (!fb.enabled || !fb.db || !fb.user) {
+      listEl.innerHTML = `<p class="muted">請先點選上方「Google 帳號驗證（同步雲端）」以讀取 Firestore 題庫。</p>`;
+      return;
+    }
+    showLoading("載入雲端題庫", "正在從 Firestore questions 讀取已審查題目…", 50);
+    try {
+      const snap = await fb.db.collection("questions").get();
+      cloudQuestions = [];
+      snap.forEach((doc) => cloudQuestions.push({ id: doc.id, ...doc.data() }));
+      cloudQuestions.sort((a, b) => String(b.publishedAt || "").localeCompare(String(a.publishedAt || "")));
+      updateBankSummary();
+      renderPublishedBank();
+    } catch (err) {
+      listEl.innerHTML = `<p class="form-error">讀取失敗：${escapeHtml(err.message)}（請確認 Firestore Rules 已允許 questions 集合）</p>`;
+    } finally {
+      hideLoading();
+    }
+  }
+
+  function renderPublishedBank() {
+    const listEl = document.getElementById("publishedBankList");
+    if (!cloudQuestions.length) {
+      listEl.innerHTML = `<p class="muted">目前雲端題庫尚未發布任何自訂／AI 審查題目。</p>`;
+      return;
+    }
+    listEl.innerHTML = cloudQuestions.map((q) => `
+      <article class="review-item">
+        <div class="review-head">
+          <span>[${escapeHtml(q.level)}] ${escapeHtml(q.skill?.["zh-TW"] || "教師審查 AI 題")}</span>
+          <button type="button" class="btn btn-ghost btn-sm bank-del-btn" data-qid="${escapeHtml(q.id)}">刪除</button>
+        </div>
+        <p class="review-q" lang="ja">${escapeHtml(q.prompt)}</p>
+        <p class="review-ans" lang="ja">${(q.options || []).map((o, i) => `${i === Number(q.answer) ? "<strong>✔ " : ""}${["A", "B", "C", "D"][i]}. ${escapeHtml(o)}${i === Number(q.answer) ? "</strong>" : ""}`).join("　")}</p>
+        <p class="review-exp">${escapeHtml(q.explanation?.["zh-TW"] || "")}</p>
+      </article>
+    `).join("");
+
+    listEl.querySelectorAll(".bank-del-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("確定要從雲端題庫刪除此題嗎？")) return;
+        try {
+          await fb.db.collection("questions").doc(btn.dataset.qid).delete();
+          cloudQuestions = cloudQuestions.filter((x) => x.id !== btn.dataset.qid);
+          updateBankSummary();
+          renderPublishedBank();
+        } catch (err) {
+          alert(`刪除失敗：${err.message}`);
+        }
+      });
+    });
+  }
+
+  async function generateAiDraftQuestions() {
+    if (!fb.user) {
+      alert("請先點選上方「Google 帳號驗證（同步雲端）」登入 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號。");
+      return;
+    }
+    showLoading("AI 生成草稿中", "正在呼叫後端 Mercury API 生成 A1–C2 共 6 題草稿…", 45);
+    try {
+      const token = await fb.user.getIdToken();
+      const res = await fetch(`${BACKEND_API_URL}/api/ai/generate-questions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
+        body: JSON.stringify({ countPerLevel: 1 })
+      });
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try { detail = (await res.json()).detail || detail; } catch { /* ignore */ }
+        throw new Error(detail);
+      }
+      const data = await res.json();
+      aiDrafts = (data.questions || []).map((q, idx) => ({
+        tempId: `draft-${Date.now()}-${idx}`,
+        level: q.level || LEVEL_ORDER[idx % 6],
+        skillZh: q.skillZh || "AI 審查題",
+        canDoZh: q.canDoZh || `Can-Do (${q.level || "B1"})`,
+        prompt: q.prompt || "",
+        options: Array.isArray(q.options) ? q.options.slice(0, 4) : ["", "", "", ""],
+        answer: Math.max(0, Math.min(3, Number(q.answer) || 0)),
+        expZh: q.expZh || ""
+      }));
+      renderDraftReviewList();
+    } catch (err) {
+      alert(`生成草稿失敗：${err.message}`);
+    } finally {
+      hideLoading();
+    }
+  }
+
+  function renderDraftReviewList() {
+    const box = document.getElementById("draftReviewContainer");
+    const listEl = document.getElementById("draftReviewList");
+    if (!aiDrafts.length) { box.hidden = true; return; }
+    box.hidden = false;
+    listEl.innerHTML = aiDrafts.map((d, idx) => `
+      <article class="review-item" data-draft-idx="${idx}">
+        <div class="review-head">
+          <span>草稿 ${idx + 1}｜級別：
+            <select class="draft-level">
+              ${LEVEL_ORDER.map((l) => `<option value="${l}" ${d.level === l ? "selected" : ""}>${l}</option>`).join("")}
+            </select>
+          </span>
+          <div class="student-actions">
+            <button type="button" class="btn btn-primary btn-sm draft-publish-btn">✔ 審查通過並發布</button>
+            <button type="button" class="btn btn-ghost btn-sm draft-discard-btn">✖ 捨棄</button>
+          </div>
+        </div>
+        <div class="form-group" style="margin-top:0.5rem;">
+          <label>題幹（日語）</label>
+          <textarea class="draft-prompt" rows="2" lang="ja">${escapeHtml(d.prompt)}</textarea>
+        </div>
+        <div class="step-cards-grid" style="margin-bottom:0.5rem;">
+          ${[0, 1, 2, 3].map((oi) => `
+            <div class="form-group" style="margin-bottom:0;">
+              <label>選項 ${["A", "B", "C", "D"][oi]}</label>
+              <input type="text" class="draft-opt-${oi}" lang="ja" value="${escapeHtml(d.options[oi] || "")}">
+            </div>
+          `).join("")}
+        </div>
+        <div class="table-filter-row" style="margin-bottom:0.4rem;">
+          <select class="draft-answer" aria-label="正確答案">
+            ${[0, 1, 2, 3].map((oi) => `<option value="${oi}" ${d.answer === oi ? "selected" : ""}>正確答案：${["A", "B", "C", "D"][oi]}</option>`).join("")}
+          </select>
+          <input type="text" class="draft-exp" placeholder="解析（繁體中文）" value="${escapeHtml(d.expZh)}">
+        </div>
+      </article>
+    `).join("");
+
+    listEl.querySelectorAll(".draft-discard-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.closest("[data-draft-idx]").dataset.draftIdx);
+        aiDrafts.splice(idx, 1);
+        renderDraftReviewList();
+      });
+    });
+
+    listEl.querySelectorAll(".draft-publish-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const card = btn.closest("[data-draft-idx]");
+        const idx = Number(card.dataset.draftIdx);
+        const orig = aiDrafts[idx];
+        const qDoc = {
+          level: card.querySelector(".draft-level").value,
+          source: "ai_reviewed",
+          skill: { "zh-TW": orig.skillZh, ja: orig.skillZh },
+          canDo: { "zh-TW": orig.canDoZh, ja: orig.canDoZh },
+          prompt: card.querySelector(".draft-prompt").value.trim(),
+          options: [0, 1, 2, 3].map((oi) => card.querySelector(`.draft-opt-${oi}`).value.trim()),
+          answer: Number(card.querySelector(".draft-answer").value),
+          explanation: { "zh-TW": card.querySelector(".draft-exp").value.trim(), ja: card.querySelector(".draft-exp").value.trim() },
+          publishedBy: fb.user?.email || "teacher",
+          publishedAt: new Date().toISOString()
+        };
+        if (!qDoc.prompt || qDoc.options.some((x) => !x)) {
+          alert("題幹與 4 個選項皆不得為空。");
+          return;
+        }
+        if (!fb.enabled || !fb.db || !fb.user) {
+          alert("請先登入 Firebase 後再發布到雲端題庫。");
+          return;
+        }
+        try {
+          const ref = await fb.db.collection("questions").add(qDoc);
+          cloudQuestions.unshift({ id: ref.id, ...qDoc });
+          aiDrafts.splice(idx, 1);
+          updateBankSummary();
+          renderDraftReviewList();
+          renderPublishedBank();
+        } catch (err) {
+          alert(`發布失敗：${err.message}\n（請確認 Firestore Rules 已允許 questions 寫入）`);
+        }
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
     initFirebase();
+    updateBankSummary();
   });
 })();

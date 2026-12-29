@@ -1992,54 +1992,74 @@
     document.getElementById("quizResultBox").hidden = true;
   }
 
+  async function fetchMergedReviewedPool() {
+    const core = (Array.isArray(window.CURATED_QUESTION_BANK) && window.CURATED_QUESTION_BANK.length)
+      ? window.CURATED_QUESTION_BANK.map((q) => ({ ...q, source: "curated" }))
+      : QUESTION_BANK.map((q) => ({ ...q, source: "curated" }));
+
+    let cloudReviewed = [];
+    if (fb.enabled && fb.db && fb.currentUid) {
+      try {
+        const snap = await fb.db.collection("questions").get();
+        snap.forEach((doc) => {
+          const d = doc.data();
+          if (d && d.prompt && Array.isArray(d.options) && d.options.length === 4) {
+            cloudReviewed.push({ id: doc.id, ...d, source: "ai_reviewed" });
+          }
+        });
+      } catch (err) {
+        console.warn("Firestore questions fetch skipped:", err);
+      }
+    }
+    return { core, cloudReviewed, combined: [...core, ...cloudReviewed] };
+  }
+
+  function buildStratifiedQuizFromPool(pool) {
+    const selected = [];
+    for (const lvl of LEVEL_ORDER) {
+      const levelPool = shuffleArray(pool.filter((q) => q.level === lvl));
+      const picked = levelPool.slice(0, 3);
+      picked.forEach((q) => {
+        const optionPairs = q.options.map((text, idx) => ({ text, isCorrect: idx === Number(q.answer) }));
+        const shuffledPairs = shuffleArray(optionPairs);
+        selected.push({
+          ...q,
+          options: shuffledPairs.map((p) => p.text),
+          answer: Math.max(0, shuffledPairs.findIndex((p) => p.isCorrect))
+        });
+      });
+    }
+    return shuffleArray(selected);
+  }
+
   async function startQuiz() {
     const prepEl = document.getElementById("quizPrepareStatus");
     state.quiz.includeSpeaking = document.getElementById("optIncludeSpeaking").checked;
     const isJa = state.lang === "ja";
     const startBtn = document.getElementById("startQuizBtn");
     const retakeBtn = document.getElementById("retakeQuizBtn");
-    const allowedAI = isCurrentUserAllowedForAI();
     if (startBtn) startBtn.disabled = true;
     if (retakeBtn) retakeBtn.disabled = true;
 
-    let questions = [];
-    let questionSourceLabel = allowedAI ? "AI生成" : "本地題目";
-
     try {
-      if (allowedAI) {
-        // @me.mcu.edu.tw 使用者：100% 由後端 Gemma 4 生成題目，不使用本地題目
-        showLoading(
-          isJa ? "Gemma 4 AI で新規問題を生成中…" : "正在由 Gemma 4 AI 生成全新測驗題目…",
-          isJa ? "A1〜C2 の各レベル問題を生成しています（@me.mcu.edu.tw 専用）…" : "正在透過後端 Gemma 4 生成 A1–C2 全部 12 題（@me.mcu.edu.tw 專屬）…",
-          32
-        );
-        prepEl.hidden = false;
-        prepEl.textContent = "正在呼叫 Gemma 4 AI 生成全部題目…";
-        try {
-          const aiQs = await tryGenerateGeminiQuestions();
-          questions = shuffleArray(aiQs);
-          updateLoading("AI 題目生成完成，正在亂序洗牌…", 88);
-          await sleep(240);
-          prepEl.textContent = `✔ 已由 Gemma 4 生成全部 ${questions.length} 題（標記：AI生成）！`;
-        } catch (err) {
-          prepEl.textContent = `✘ Gemma 4 生成題目失敗：${err.message}`;
-          alert(`Gemma 4 AI 生成題目失敗：${err.message}\n\n請確認本機/雲端後端伺服器已啟動且 .env 金鑰正確。`);
-          return;
-        }
-      } else {
-        // 非 @me.mcu.edu.tw 使用者：使用本地題目並明確標記「本地題目」
-        showLoading(
-          isJa ? "ローカル問題バンクを準備中…" : "正在準備本地測驗題目…",
-          isJa ? "A1〜C2 から層化ランダム抽出しています…" : "目前帳號非 @me.mcu.edu.tw，正在抽取本地題目…",
-          30
-        );
-        await sleep(240);
-        questions = buildShuffledCuratedQuiz().map((q) => ({ ...q, source: "local" }));
-        prepEl.hidden = false;
-        prepEl.textContent = `目前帳號非 @${REQUIRED_AI_DOMAIN}，本次測驗使用「本地題目」（共 ${questions.length} 題）。`;
-        updateLoading("正在洗牌題目順序與選項位置…", 82);
-        await sleep(240);
-      }
+      showLoading(
+        isJa ? "審査済み問題バンクを準備中…" : "正在準備高鑑別度亂序測驗…",
+        isJa ? "60問のコア校正バンク＋Firestore公開問題を読み込んでいます…" : "正在載入 60 題校正核心題庫 ＋ 雲端教師審查 AI 題…",
+        35
+      );
+      const { core, cloudReviewed, combined } = await fetchMergedReviewedPool();
+      updateLoading(
+        isJa ? "A1〜C2 から層化抽出・シャッフル中…" : `已載入 ${core.length} 題校正題庫 ＋ ${cloudReviewed.length} 題雲端 AI 審查題，正在洗牌抽題…`,
+        80
+      );
+      await sleep(220);
+
+      const questions = buildStratifiedQuizFromPool(combined);
+      const hasAiReviewed = questions.some((q) => q.source === "ai_reviewed");
+      const questionSourceLabel = hasAiReviewed ? "校正＋教師審查AI題" : "校正核心題庫(60題)";
+
+      prepEl.hidden = false;
+      prepEl.textContent = `✔ 已從 ${core.length} 題核心校正題庫 ＋ ${cloudReviewed.length} 題教師審查 AI 題中，亂序抽出 ${questions.length} 題！`;
 
       state.quiz.active = true;
       state.quiz.index = 0;
@@ -2056,7 +2076,7 @@
       renderCurrentQuestion();
 
       updateLoading(isJa ? "準備完了！第1問へ移動します" : "準備完成！即將進入第 1 題", 100);
-      await sleep(200);
+      await sleep(180);
     } finally {
       hideLoading();
       if (startBtn) startBtn.disabled = false;
@@ -2073,7 +2093,7 @@
 
     document.getElementById("quizCounter").textContent = I18N[state.lang].questionCounter(state.quiz.index + 1, total);
     document.getElementById("quizLevelBadge").textContent = q.level;
-    document.getElementById("quizSourceBadge").textContent = q.source === "ai" ? "AI生成" : "本地題目";
+    document.getElementById("quizSourceBadge").textContent = q.source === "ai_reviewed" ? "教師審查 AI 題" : "校正核心題庫";
     document.getElementById("quizSkillBadge").textContent = q.skill[state.lang];
     document.getElementById("quizProgressBar").style.width = `${Math.round(((state.quiz.index + 1) / total) * 100)}%`;
     document.getElementById("quizCanDo").textContent = q.canDo[state.lang];
@@ -2216,7 +2236,7 @@
       const ok = userAns === q.answer;
       return `<article class="review-item ${ok ? "" : "wrong"}">
         <div class="review-head">
-          <span>Q${idx + 1} · [${q.level}] ${escapeHtml(q.skill[state.lang])} (${q.source === "ai" ? "AI生成" : "本地題目"})</span>
+          <span>Q${idx + 1} · [${q.level}] ${escapeHtml(q.skill[state.lang])} (${q.source === "ai_reviewed" ? "教師審查AI題" : "校正核心題庫"})</span>
           <span class="${ok ? "status-ok" : "status-no"}">${ok ? t("correctBadge") : t("wrongBadge")}</span>
         </div>
         <p class="review-q" lang="ja">${escapeHtml(q.prompt)}</p>

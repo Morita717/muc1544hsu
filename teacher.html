@@ -72,6 +72,7 @@
           <div class="teacher-toolbar">
             <div class="teacher-tabs">
               <button type="button" class="teacher-tab active" data-teacher-tab="overview">班級統計與紀錄</button>
+              <button type="button" class="teacher-tab" data-teacher-tab="bank">題庫管理 / AI 草稿審查</button>
               <button type="button" class="teacher-tab" data-teacher-tab="settings">系統 / Firebase 設定</button>
             </div>
           </div>
@@ -145,7 +146,38 @@
             </div>
           </div>
 
-          <!-- 子頁籤 2：系統 / Firebase 設定 -->
+          <!-- 子頁籤 2：題庫管理與 AI 草稿人工審查 -->
+          <div id="teacherBankPanel" hidden>
+            <div class="card" style="margin-bottom: 1.35rem;">
+              <div class="history-header">
+                <div>
+                  <h3>雲端題庫與 AI 草稿審查工作流</h3>
+                  <p class="muted" id="bankSummaryText">核心校正題庫：60 題（A1–C2 各 10 題）｜已發布雲端 AI 審查題：0 題</p>
+                </div>
+                <div class="student-actions">
+                  <button type="button" id="generateAiDraftsBtn" class="btn btn-primary btn-sm">呼叫 AI 生成 6 題草稿</button>
+                  <button type="button" id="refreshCloudBankBtn" class="btn btn-outline btn-sm">重新整理雲端題庫</button>
+                </div>
+              </div>
+              <p class="muted" style="font-size: 0.85rem; margin-top: 0.35rem;">
+                ※ AI 生成的題目會先進入下方「草稿審查區」，<strong>不會直接給學生作答</strong>。請老師逐題檢查日語助詞與唯一正解後，再按「審查通過並發布到 Firestore」。
+              </p>
+            </div>
+
+            <div id="draftReviewContainer" class="card" style="margin-bottom: 1.35rem;" hidden>
+              <h3 style="margin-bottom: 0.85rem;">待審查 AI 草稿題（可直接修正文字後發布）</h3>
+              <div id="draftReviewList" class="review-list"></div>
+            </div>
+
+            <div class="card">
+              <h3 style="margin-bottom: 0.85rem;">已發布的雲端題庫（Firestore: questions）</h3>
+              <div id="publishedBankList" class="review-list">
+                <p class="muted">尚未載入雲端題庫，請先完成上方 Google 帳號驗證後點擊「重新整理雲端題庫」。</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- 子頁籤 3：系統 / Firebase 設定 -->
           <div id="teacherSettingsPanel" class="card" hidden>
             <h3>系統參數與 Firebase 連線設定</h3>
             <form id="teacherSettingsForm" class="settings-grid">
@@ -203,7 +235,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.1" defer></script>
-  <script src="teacher.js?v=3.1" defer></script>
+  <script src="firebase-config.js?v=4.0" defer></script>
+  <script src="question-bank.js?v=4.0" defer></script>
+  <script src="teacher.js?v=4.0" defer></script>
 </body>
 </html>

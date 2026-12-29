@@ -284,7 +284,7 @@
                 <span data-i18n="optIncludeSpeaking">包含日語口說 Can-Do 實測（推薦・使結果更貼近正式 CEFR）</span>
               </label>
               <p class="muted" style="margin: 0.15rem 0 0; font-size: 0.86rem;">
-                ※ 出題規則：僅限銘傳大學 <strong><code>@me.mcu.edu.tw</code> / <code>@mail.mcu.edu.tw</code></strong> 帳號登入；每次測驗自動由後端 <strong>Gemma 4 AI 生成全部 12 題</strong>（標記「AI生成」）。
+                ※ 出題規則：僅限銘傳大學 <strong><code>@me.mcu.edu.tw</code> / <code>@mail.mcu.edu.tw</code></strong> 帳號登入；筆試採用 <strong>60 題高鑑別度校正核心題庫 ＋ 教師審查通過之 Firestore 雲端 AI 題</strong> 亂序抽題（0.2 秒秒開、零破題），後端 AI 專責日語口說 Can-Do 即時評分。
               </p>
             </div>
 
@@ -511,7 +511,8 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
-  <script src="firebase-config.js?v=3.6" defer></script>
-  <script src="app.js?v=3.6" defer></script>
+  <script src="firebase-config.js?v=4.0" defer></script>
+  <script src="question-bank.js?v=4.0" defer></script>
+  <script src="app.js?v=4.0" defer></script>
 </body>
 </html>
