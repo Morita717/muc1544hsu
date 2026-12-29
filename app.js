@@ -761,11 +761,66 @@
   }
   function saveUsers(u) { localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(u)); }
 
+  const MERCURY_DEFAULT_BASE = "https://air.cgu.edu.tw/mercuryapi/v1";
+  const MERCURY_MODELS = [
+    { id: "gemma-4-26b-a4b-it", label: "gemma-4-26b-a4b-it（推薦・免費對話）" },
+    { id: "gemma-4-e4b", label: "gemma-4-e4b（最快・免費短任務）" },
+    { id: "mistral-small-4-119b-2603", label: "mistral-small-4-119b-2603（免費）" },
+    { id: "nemotron-3.5-bolt-74b-a9b", label: "nemotron-3.5-bolt-74b-a9b（免費）" },
+    { id: "gpt-oss-120b", label: "gpt-oss-120b（推理・免費）" },
+    { id: "nemotron-3-super-120b-a12b", label: "nemotron-3-super-120b-a12b（推理・免費）" }
+  ];
+
   function getGeminiConfig() {
+    const provider = localStorage.getItem("jp_cefr_ai_provider_v2") || "mercury";
+    const baseUrl = (localStorage.getItem("jp_cefr_ai_base_v2") || MERCURY_DEFAULT_BASE).trim().replace(/\/+$/, "");
+    const defaultModel = provider === "mercury" ? "gemma-4-26b-a4b-it" : "auto";
     return {
+      provider,
+      baseUrl,
       apiKey: (localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || "").trim(),
-      model: localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || "auto"
+      model: localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || defaultModel
     };
+  }
+
+  function extractJsonFromText(rawText) {
+    const text = String(rawText || "").trim();
+    // 移除可能的 ```json ... ``` 標記
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const candidate = fenced ? fenced[1].trim() : text;
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      const startObj = candidate.indexOf("{");
+      const endObj = candidate.lastIndexOf("}");
+      const startArr = candidate.indexOf("[");
+      const endArr = candidate.lastIndexOf("]");
+      if (startArr !== -1 && endArr > startArr && (startObj === -1 || startArr < startObj)) {
+        return JSON.parse(candidate.slice(startArr, endArr + 1));
+      }
+      if (startObj !== -1 && endObj > startObj) {
+        return JSON.parse(candidate.slice(startObj, endObj + 1));
+      }
+      throw new Error("模型未回傳有效的 JSON 格式");
+    }
+  }
+
+  function syncProviderUI(provider, keepModel) {
+    const baseGroup = document.getElementById("mercuryBaseUrlGroup");
+    const sel = document.getElementById("geminiModelSelect");
+    const keyInput = document.getElementById("geminiApiKeyInput");
+    if (baseGroup) baseGroup.hidden = provider !== "mercury";
+    if (keyInput) keyInput.placeholder = provider === "mercury" ? "sk-mercury-..." : "AIza...";
+    if (!sel) return;
+    if (provider === "mercury") {
+      sel.innerHTML = MERCURY_MODELS.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.label)}</option>`).join("");
+      sel.value = MERCURY_MODELS.some((m) => m.id === keepModel) ? keepModel : "gemma-4-26b-a4b-it";
+    } else {
+      sel.innerHTML = `<option value="auto">自動偵測此金鑰最新可用模型（推薦）</option>
+        <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+        <option value="gemini-2.0-flash">gemini-2.0-flash</option>`;
+      sel.value = (keepModel && !MERCURY_MODELS.some((m) => m.id === keepModel)) ? keepModel : "auto";
+    }
   }
 
   function t(key) { return I18N[state.lang][key]; }
@@ -901,9 +956,40 @@
     return models[0];
   }
 
+  async function callOpenAICompatibleJSON(promptText, cfg) {
+    const url = `${cfg.baseUrl}/chat/completions`;
+    const isReasoning = cfg.model.includes("oss") || cfg.model.includes("nemotron-3-super");
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: [
+          { role: "system", content: "You must reply strictly with valid JSON only. No extra prose or markdown." },
+          { role: "user", content: promptText }
+        ],
+        temperature: 0.3,
+        max_tokens: isReasoning ? 3072 : 2048
+      })
+    });
+    if (!res.ok) {
+      const errText = await res.text();
+      throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+    }
+    const data = await res.json();
+    const rawText = data?.choices?.[0]?.message?.content || "";
+    return extractJsonFromText(rawText);
+  }
+
   async function callGeminiJSON(promptText, _retried = false) {
     const cfg = getGeminiConfig();
     if (!cfg.apiKey) throw new Error("NO_API_KEY");
+    if (cfg.provider === "mercury") {
+      return callOpenAICompatibleJSON(promptText, cfg);
+    }
     const model = await resolveWorkingGeminiModel(cfg.apiKey, cfg.model);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
     const res = await fetch(url, {
@@ -925,7 +1011,7 @@
     }
     const data = await res.json();
     const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    return JSON.parse(rawText);
+    return extractJsonFromText(rawText);
   }
 
   function updateGeminiStatusUI(status, message) {
@@ -938,7 +1024,8 @@
     }
     if (dashPill) {
       const cfg = getGeminiConfig();
-      dashPill.textContent = status === "online" ? `Gemini: ${cfg.model}` : "AI: 離線 / 本地評估";
+      const tag = cfg.provider === "mercury" ? "Mercury" : "Gemini";
+      dashPill.textContent = status === "online" ? `${tag}: ${cfg.model}` : "AI: 離線 / 本地評估";
     }
   }
 
@@ -946,6 +1033,19 @@
     const cfg = getGeminiConfig();
     if (!cfg.apiKey) {
       updateGeminiStatusUI("offline", t("geminiStatusOffline"));
+      return;
+    }
+    if (cfg.provider === "mercury") {
+      updateGeminiStatusUI("offline", `正在測試 Mercury API (${cfg.model})…`);
+      try {
+        await callOpenAICompatibleJSON('Return strictly JSON: {"ok": true}', cfg);
+        updateGeminiStatusUI("online", `✔ 已成功連線至 Mercury API (${cfg.model})！可啟用免費 AI 口說評分與動態出題。`);
+      } catch (err) {
+        const hint = String(err.message).includes("Failed to fetch")
+          ? "（可能被瀏覽器 CORS 跨域限制或網路阻擋）"
+          : "";
+        updateGeminiStatusUI("error", `✘ 連線失敗：${err.message} ${hint}`);
+      }
       return;
     }
     updateGeminiStatusUI("offline", "正在偵測此金鑰可用且有額度的 Gemini 模型…");
@@ -2002,16 +2102,29 @@ Return strictly JSON:
     document.getElementById("exportCsvDashBtn").addEventListener("click", exportAllRecordsToCSV);
     document.getElementById("teacherExportCsvBtn").addEventListener("click", exportAllRecordsToCSV);
 
-    // Gemini 設定
+    // AI Provider / Key 設定（Mercury OpenAI 相容 / Gemini）
+    function persistAiForm() {
+      const provider = document.getElementById("aiProviderSelect").value;
+      const baseUrl = document.getElementById("aiBaseUrlInput").value.trim() || MERCURY_DEFAULT_BASE;
+      const apiKey = document.getElementById("geminiApiKeyInput").value.trim();
+      const model = document.getElementById("geminiModelSelect").value;
+      localStorage.setItem("jp_cefr_ai_provider_v2", provider);
+      localStorage.setItem("jp_cefr_ai_base_v2", baseUrl);
+      localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, apiKey);
+      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model);
+    }
+    document.getElementById("aiProviderSelect").addEventListener("change", (e) => {
+      syncProviderUI(e.target.value);
+      persistAiForm();
+    });
     document.getElementById("saveGeminiKeyBtn").addEventListener("click", () => {
-      localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, document.getElementById("geminiApiKeyInput").value.trim());
-      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, document.getElementById("geminiModelSelect").value);
-      const hasKey = Boolean(getGeminiConfig().apiKey);
-      updateGeminiStatusUI(hasKey ? "online" : "offline", hasKey ? `✔ 已儲存 API Key（模型：${getGeminiConfig().model}），可點擊「測試連線」。` : t("geminiStatusOffline"));
+      persistAiForm();
+      const cfg = getGeminiConfig();
+      const tag = cfg.provider === "mercury" ? "Mercury API" : "Gemini";
+      updateGeminiStatusUI(cfg.apiKey ? "online" : "offline", cfg.apiKey ? `✔ 已儲存 ${tag} 設定（模型：${cfg.model}），可點擊「測試連線」。` : t("geminiStatusOffline"));
     });
     document.getElementById("testGeminiKeyBtn").addEventListener("click", () => {
-      localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, document.getElementById("geminiApiKeyInput").value.trim());
-      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, document.getElementById("geminiModelSelect").value);
+      persistAiForm();
       testGeminiConnection();
     });
 
@@ -2133,9 +2246,11 @@ Return strictly JSON:
     if (savedKey && loadUsers()[savedKey]) state.currentUser = savedKey;
 
     const cfg = getGeminiConfig();
+    document.getElementById("aiProviderSelect").value = cfg.provider;
+    document.getElementById("aiBaseUrlInput").value = cfg.baseUrl;
+    syncProviderUI(cfg.provider, cfg.model);
     document.getElementById("geminiApiKeyInput").value = cfg.apiKey;
-    document.getElementById("geminiModelSelect").value = cfg.model;
-    if (cfg.apiKey) updateGeminiStatusUI("online", `已載入 API Key（模型：${cfg.model}），可點擊「測試連線」確認。`);
+    if (cfg.apiKey) updateGeminiStatusUI("online", `已載入 ${cfg.provider === "mercury" ? "Mercury" : "Gemini"} API Key（模型：${cfg.model}），可點擊「測試連線」確認。`);
 
     bindEvents();
     applyLanguage(state.lang);

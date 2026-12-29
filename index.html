@@ -247,22 +247,36 @@
             </form>
           </div>
 
-          <!-- 右側：Gemini API 串接狀態與本機統計 -->
+          <!-- 右側：AI API 串接設定（Mercury OpenAI 相容 / Gemini）與本機統計 -->
           <aside class="card auth-info-card">
-            <h3 data-i18n="geminiPanelTitle">Google Gemini API 串接設定</h3>
-            <p class="muted" style="margin-bottom: 0.9rem;" data-i18n="geminiPanelDesc">
-              填入個人／研究用 Gemini API Key（僅存於本機瀏覽器），即可啟用 AI 口說 Can-Do 評分與動態網路出題。未填入時仍可使用「本地 Can-Do 評估器」完整測試。
+            <h3>AI API 串接設定（Mercury / Gemini）</h3>
+            <p class="muted" style="margin-bottom: 0.9rem;">
+              支援 <strong>Mercury API（OpenAI 相容・免費本地模型）</strong> 與 <strong>Google Gemini API</strong>。金鑰僅存於本機瀏覽器，絕不會寫入公開網頁原始碼。未填入時仍可使用「本地 Can-Do 評估器」完整測試。
             </p>
             <div class="form-group">
-              <label for="geminiApiKeyInput" data-i18n="labelGeminiKey">Gemini API Key（選填）</label>
-              <input type="password" id="geminiApiKeyInput" autocomplete="off" placeholder="AIza...">
+              <label for="aiProviderSelect">AI 服務來源</label>
+              <select id="aiProviderSelect">
+                <option value="mercury">Mercury API（免費本地模型 / OpenAI 相容）</option>
+                <option value="gemini">Google Gemini API</option>
+              </select>
+            </div>
+            <div class="form-group" id="mercuryBaseUrlGroup">
+              <label for="aiBaseUrlInput">Base URL</label>
+              <input type="url" id="aiBaseUrlInput" autocomplete="off" value="https://air.cgu.edu.tw/mercuryapi/v1" placeholder="https://air.cgu.edu.tw/mercuryapi/v1">
             </div>
             <div class="form-group">
-              <label for="geminiModelSelect" data-i18n="labelGeminiModel">Gemini 模型（測試連線時會自動抓出此金鑰可用模型）</label>
+              <label for="geminiApiKeyInput">API Key（請貼上您的金鑰，僅存本機）</label>
+              <input type="password" id="geminiApiKeyInput" autocomplete="off" placeholder="sk-mercury-... 或 AIza...">
+            </div>
+            <div class="form-group">
+              <label for="geminiModelSelect">模型選擇</label>
               <select id="geminiModelSelect">
-                <option value="auto">自動偵測此金鑰最新可用模型（推薦）</option>
-                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+                <option value="gemma-4-26b-a4b-it">gemma-4-26b-a4b-it（推薦・免費對話）</option>
+                <option value="gemma-4-e4b">gemma-4-e4b（最快・免費短任務）</option>
+                <option value="mistral-small-4-119b-2603">mistral-small-4-119b-2603（免費）</option>
+                <option value="nemotron-3.5-bolt-74b-a9b">nemotron-3.5-bolt-74b-a9b（免費）</option>
+                <option value="gpt-oss-120b">gpt-oss-120b（推理・免費）</option>
+                <option value="nemotron-3-super-120b-a12b">nemotron-3-super-120b-a12b（推理・免費）</option>
               </select>
             </div>
             <div class="gemini-btn-row">
@@ -665,6 +679,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=2.2" defer></script>
+  <script src="app.js?v=2.3" defer></script>
 </body>
 </html>
