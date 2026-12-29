@@ -28,6 +28,20 @@
   const fb = { enabled: false, auth: null, db: null, user: null };
   let teacherUnlocked = false;
 
+  function hashTeacherPin(pin) {
+    const input = `cefr_teacher_pin_v4::${String(pin || "")}`;
+    let h1 = 0xdeadbeef ^ input.length;
+    let h2 = 0x41c6ce57 ^ input.length;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  }
+
   function loadSettings() {
     try {
       return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(STORAGE_KEYS.SETTINGS) || "{}")) };
@@ -36,6 +50,47 @@
     }
   }
   function saveSettings(s) { localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(s)); }
+
+  async function pullCloudSettings() {
+    if (!fb.enabled || !fb.db) return;
+    try {
+      const doc = await fb.db.collection("settings").doc("global").get();
+      if (!doc.exists) return;
+      const d = doc.data() || {};
+      const local = loadSettings();
+      if (d.teacherPinHash) local.teacherPinHash = d.teacherPinHash;
+      if (typeof d.writtenWeight === "number") local.writtenWeight = d.writtenWeight;
+      if (typeof d.allowedDomains === "string") local.allowedDomains = d.allowedDomains;
+      saveSettings(local);
+    } catch (err) {
+      console.warn("Cloud settings pull skipped:", err);
+    }
+  }
+
+  async function pushCloudSettings(s) {
+    if (!fb.enabled || !fb.db || !fb.user) return false;
+    try {
+      await fb.db.collection("settings").doc("global").set({
+        teacherPinHash: s.teacherPinHash || hashTeacherPin(s.teacherPin),
+        writtenWeight: Number(s.writtenWeight) || 0.6,
+        allowedDomains: s.allowedDomains || "",
+        updatedBy: fb.user.email || fb.user.uid,
+        updatedAt: new Date().toISOString()
+      }, { merge: true });
+      return true;
+    } catch (err) {
+      console.warn("Cloud settings push failed:", err);
+      return false;
+    }
+  }
+
+  function isPinValid(inputPin) {
+    const s = loadSettings();
+    if (s.teacherPinHash) {
+      return hashTeacherPin(inputPin) === s.teacherPinHash;
+    }
+    return inputPin === s.teacherPin;
+  }
 
   function loadUsers() {
     try { return JSON.parse(localStorage.getItem(STORAGE_KEYS.USERS) || "{}"); } catch { return {}; }
@@ -94,6 +149,7 @@
       fb.auth = app.auth();
       fb.db = app.firestore();
       fb.enabled = true;
+      pullCloudSettings();
 
       fb.auth.onAuthStateChanged(async (user) => {
         fb.user = user || null;
@@ -287,8 +343,9 @@
       e.preventDefault();
       const pin = document.getElementById("teacherPinInput").value;
       const errEl = document.getElementById("teacherLoginError");
-      if (pin !== loadSettings().teacherPin) {
-        errEl.textContent = "密碼錯誤，請再試一次（預設：teacher2026）。";
+      if (fb.enabled && fb.db) await pullCloudSettings();
+      if (!isPinValid(pin)) {
+        errEl.textContent = "密碼錯誤，請再試一次（初始預設：teacher2026；若已在其他裝置修改過密碼，請確認 Firestore Rules 已開放 settings 讀取）。";
         errEl.hidden = false;
         return;
       }
@@ -354,13 +411,16 @@
       document.getElementById("teacherDetailDrawer").hidden = true;
     });
 
-    document.getElementById("teacherSettingsForm").addEventListener("submit", (e) => {
+    document.getElementById("teacherSettingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const s = loadSettings();
       s.allowedDomains = document.getElementById("setAllowedDomain").value.trim();
       s.writtenWeight = Number(document.getElementById("setWrittenWeight").value) || 0.6;
       const newPin = document.getElementById("setNewPin").value.trim();
-      if (newPin) s.teacherPin = newPin;
+      if (newPin) {
+        s.teacherPin = newPin;
+        s.teacherPinHash = hashTeacherPin(newPin);
+      }
       const fbRaw = (document.getElementById("setFirebaseConfigJson").value || "").trim();
       if (fbRaw) {
         try {
@@ -374,10 +434,14 @@
         }
       }
       saveSettings(s);
+      const synced = await pushCloudSettings(s);
       document.getElementById("setNewPin").value = "";
       const msg = document.getElementById("teacherSettingsSavedMsg");
+      msg.textContent = synced
+        ? "✔ 已儲存並同步至 Firebase（所有手機／電腦皆套用新密碼）"
+        : "✔ 已儲存於本機（若要跨手機同步，請先點上方「Google 帳號驗證」再儲存一次）";
       msg.hidden = false;
-      setTimeout(() => { msg.hidden = true; }, 2500);
+      setTimeout(() => { msg.hidden = true; }, 3500);
     });
   }
 
