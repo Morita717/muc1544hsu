@@ -1029,6 +1029,37 @@
     }
   }
 
+  function showLoading(title, message, pct = 15) {
+    const ov = document.getElementById("loadingOverlay");
+    if (!ov) return;
+    document.getElementById("loadingTitle").textContent = title;
+    document.getElementById("loadingMessage").textContent = message;
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    document.getElementById("loadingProgressBar").style.width = `${clamped}%`;
+    document.getElementById("loadingPercent").textContent = `${clamped}%`;
+    ov.hidden = false;
+  }
+
+  function updateLoading(message, pct) {
+    const ov = document.getElementById("loadingOverlay");
+    if (!ov || ov.hidden) return;
+    if (message !== undefined) document.getElementById("loadingMessage").textContent = message;
+    if (pct !== undefined) {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      document.getElementById("loadingProgressBar").style.width = `${clamped}%`;
+      document.getElementById("loadingPercent").textContent = `${clamped}%`;
+    }
+  }
+
+  function hideLoading() {
+    const ov = document.getElementById("loadingOverlay");
+    if (ov) ov.hidden = true;
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   async function testGeminiConnection() {
     const cfg = getGeminiConfig();
     if (!cfg.apiKey) {
@@ -1037,18 +1068,32 @@
     }
     if (cfg.provider === "mercury") {
       updateGeminiStatusUI("offline", `正在測試 Mercury API (${cfg.model})…`);
+      showLoading(
+        state.lang === "ja" ? "AI 接続テスト中" : "正在測試 AI 連線",
+        `正在呼叫 Mercury API (${cfg.model})…`,
+        35
+      );
       try {
         await callOpenAICompatibleJSON('Return strictly JSON: {"ok": true}', cfg);
+        updateLoading("連線成功！", 100);
+        await sleep(300);
         updateGeminiStatusUI("online", `✔ 已成功連線至 Mercury API (${cfg.model})！可啟用免費 AI 口說評分與動態出題。`);
       } catch (err) {
         const hint = String(err.message).includes("Failed to fetch")
           ? "（可能被瀏覽器 CORS 跨域限制或網路阻擋）"
           : "";
         updateGeminiStatusUI("error", `✘ 連線失敗：${err.message} ${hint}`);
+      } finally {
+        hideLoading();
       }
       return;
     }
     updateGeminiStatusUI("offline", "正在偵測此金鑰可用且有額度的 Gemini 模型…");
+    showLoading(
+      state.lang === "ja" ? "Gemini 接続テスト中" : "正在測試 Gemini 連線",
+      "正在偵測此金鑰可用且有額度的模型…",
+      25
+    );
     try {
       const models = await fetchAvailableGeminiModels(cfg.apiKey);
       if (!models.length) {
@@ -1098,6 +1143,8 @@
       }
     } catch (err) {
       updateGeminiStatusUI("error", `✘ 連線失敗：${err.message}`);
+    } finally {
+      hideLoading();
     }
   }
 
@@ -1645,42 +1692,80 @@ Return strictly JSON:
     const prepEl = document.getElementById("quizPrepareStatus");
     const useAI = document.getElementById("optUseGeminiQuestions").checked;
     state.quiz.includeSpeaking = document.getElementById("optIncludeSpeaking").checked;
+    const isJa = state.lang === "ja";
+    const startBtn = document.getElementById("startQuizBtn");
+    const retakeBtn = document.getElementById("retakeQuizBtn");
+    if (startBtn) startBtn.disabled = true;
+    if (retakeBtn) retakeBtn.disabled = true;
 
-    let questions = buildShuffledCuratedQuiz();
-    if (useAI && getGeminiConfig().apiKey) {
-      prepEl.hidden = false;
-      prepEl.textContent = "正在向 Gemini 請求動態新題…";
-      document.getElementById("startQuizBtn").disabled = true;
-      try {
-        const aiQs = await tryGenerateGeminiQuestions();
-        // 將 6 題 AI 動態新題與 12 題核心亂序題混合（總共 18 題，保留學術校準基準）
-        const curatedKeep = [];
-        for (const lvl of LEVEL_ORDER) {
-          curatedKeep.push(...questions.filter((q) => q.level === lvl).slice(0, 2));
+    showLoading(
+      isJa ? "新しいシャッフルテストを準備中…" : "正在準備全新亂序測驗…",
+      isJa ? "コア問題バンクを読み込んでいます…" : "正在載入 30 題擴充核心題庫…",
+      18
+    );
+
+    let questions = [];
+    try {
+      await sleep(220);
+      questions = buildShuffledCuratedQuiz();
+      updateLoading(
+        isJa ? "A1〜C2 から層化ランダム抽出しています…" : "正在進行 A1–C2 分層隨機抽題…",
+        42
+      );
+
+      if (useAI && getGeminiConfig().apiKey) {
+        const tag = getGeminiConfig().provider === "mercury" ? "Mercury AI" : "Gemini AI";
+        prepEl.hidden = false;
+        prepEl.textContent = `正在向 ${tag} 請求動態新題…`;
+        updateLoading(
+          isJa ? `${tag} で新しい問題を生成しています…` : `正在呼叫 ${tag} 動態生成全新日語題目…`,
+          62
+        );
+        try {
+          const aiQs = await tryGenerateGeminiQuestions();
+          // 將 6 題 AI 動態新題與 12 題核心亂序題混合（總共 18 題，保留學術校準基準）
+          const curatedKeep = [];
+          for (const lvl of LEVEL_ORDER) {
+            curatedKeep.push(...questions.filter((q) => q.level === lvl).slice(0, 2));
+          }
+          questions = shuffleArray([...curatedKeep, ...aiQs]);
+          prepEl.textContent = `✔ 已成功混入 6 題 ${tag} 動態新題並完成亂序洗牌！`;
+        } catch (err) {
+          prepEl.textContent = `（${tag} 動態出題失敗，已改用核心擴充題庫亂序抽題：${err.message}）`;
         }
-        questions = shuffleArray([...curatedKeep, ...aiQs]);
-        prepEl.textContent = "✔ 已成功混入 6 題 Gemini 動態新題並完成亂序洗牌！";
-      } catch (err) {
-        prepEl.textContent = `（Gemini 動態出題失敗，已改用核心擴充題庫亂序抽題：${err.message}）`;
-      } finally {
-        document.getElementById("startQuizBtn").disabled = false;
+      } else {
+        prepEl.hidden = true;
+        await sleep(220);
       }
-    } else {
-      prepEl.hidden = true;
+
+      updateLoading(
+        isJa ? "問題順と選択肢をシャッフルしています…" : "正在洗牌題目順序與選項位置…",
+        85
+      );
+      await sleep(240);
+
+      state.quiz.active = true;
+      state.quiz.index = 0;
+      state.quiz.questions = questions;
+      state.quiz.answers = new Array(questions.length).fill(null);
+      state.quiz.writtenEval = null;
+      state.lastResult = null;
+
+      document.getElementById("quizIntroBox").hidden = true;
+      document.getElementById("quizResultBox").hidden = true;
+      document.getElementById("speakingActiveBox").hidden = true;
+      document.getElementById("quizActiveBox").hidden = false;
+      renderCurrentQuestion();
+
+      updateLoading(isJa ? "準備完了！第1問へ移動します" : "準備完成！即將進入第 1 題", 100);
+      await sleep(220);
+    } finally {
+      hideLoading();
+      if (startBtn) startBtn.disabled = false;
+      if (retakeBtn) retakeBtn.disabled = false;
     }
 
-    state.quiz.active = true;
-    state.quiz.index = 0;
-    state.quiz.questions = questions;
-    state.quiz.answers = new Array(questions.length).fill(null);
-    state.quiz.writtenEval = null;
-    state.lastResult = null;
-
-    document.getElementById("quizIntroBox").hidden = true;
-    document.getElementById("quizResultBox").hidden = true;
-    document.getElementById("speakingActiveBox").hidden = true;
-    document.getElementById("quizActiveBox").hidden = false;
-    renderCurrentQuestion();
+    document.getElementById("quizActiveBox").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
   function renderCurrentQuestion() {
@@ -2172,14 +2257,27 @@ Return strictly JSON:
       if (state.speaking.isRecording) stopSpeakingRecording();
       const statusEl = document.getElementById("speakingEvalStatus");
       const evalBtn = document.getElementById("evaluateSpeakingBtn");
+      const cfg = getGeminiConfig();
+      const aiLabel = cfg.apiKey ? (cfg.provider === "mercury" ? "Mercury AI" : "Gemini AI") : "本地 Can-Do 評估器";
       statusEl.hidden = false;
-      statusEl.textContent = getGeminiConfig().apiKey ? "正在呼叫 Gemini 依 Can-Do 量表評分日語口說…" : "正在使用本地 Can-Do 規則評估日語口說…";
+      statusEl.textContent = `正在呼叫 ${aiLabel} 依 Can-Do 量表評分日語口說…`;
       evalBtn.disabled = true;
+      showLoading(
+        state.lang === "ja" ? "スピーキング Can-Do 採点中…" : "正在評分日語口說 Can-Do…",
+        `正在將轉寫內容送交 ${aiLabel} 進行四維度分析…`,
+        38
+      );
       try {
         const task = SPEAKING_TASKS.find((x) => x.id === document.getElementById("speakingTaskSelect").value) || SPEAKING_TASKS[1];
         const spResult = await evaluateSpeakingWithGeminiOrLocal(transcript, task);
+        updateLoading("正在合併筆試與口說權重，產出正式報告…", 88);
+        await sleep(240);
+        updateLoading("完成！", 100);
+        await sleep(180);
         finalizeAndSaveResult(spResult);
+        document.getElementById("quizResultBox").scrollIntoView({ behavior: "smooth", block: "start" });
       } finally {
+        hideLoading();
         evalBtn.disabled = false;
         statusEl.hidden = true;
       }

@@ -16,7 +16,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="pageTitle">CEFR 日語能力正式診斷與教學研究平台 | 日本語CEFRガイド＆実測</title>
   <meta name="description" content="CEFR 歐洲語言共同參考架構完整介紹、日語筆試＋口說 Can-Do 實測、Gemini AI 評分串接與教師管理檢視平台。">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=2.5">
   <!-- Google Identity Services (GIS)：僅在有網路且設定 Client ID 時啟用，離線不影響頁面運作 -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
@@ -176,6 +176,10 @@
                   純前端網頁若要使用真正的「Google 帳號登入按鈕」，需先由老師在「教師管理」填入 Google Cloud OAuth Client ID 並透過 localhost 或 HTTPS 開啟。學生登入學校信箱後，搭配本人的 Gemini API Key（Google AI Studio 申請），即可直接啟用 Gemini AI 口說評分與動態出題。
                 </p>
               </div>
+
+              <!-- Firebase 連線狀態與 Google 登入按鈕 -->
+              <p id="firebaseStatusBadge" class="gemini-status offline" style="margin-bottom: 0.75rem;">Firebase：尚未設定（目前使用本機 localStorage 模式）</p>
+              <button type="button" id="firebaseGoogleLoginBtn" class="btn btn-outline btn-full" hidden style="margin-bottom: 0.75rem;">使用 Google 帳號登入（Firebase Auth）</button>
 
               <!-- 真正 Google Identity Services 按鈕渲染區 -->
               <div id="googleSignInBtnContainer" class="gsi-container"></div>
@@ -637,6 +641,10 @@
             <h3 data-i18n="tSetTitle">Google 學校帳號 OAuth 與測驗參數設定</h3>
             <form id="teacherSettingsForm" class="settings-grid">
               <div class="form-group">
+                <label for="setFirebaseConfigJson">Firebase Config JSON（選填，可直接貼上取代 firebase-config.js）</label>
+                <textarea id="setFirebaseConfigJson" rows="5" placeholder='{"apiKey":"...","authDomain":"...","projectId":"...","storageBucket":"...","messagingSenderId":"...","appId":"..."}'></textarea>
+              </div>
+              <div class="form-group">
                 <label for="setGoogleClientId" data-i18n="tSetClientId">Google OAuth 2.0 Client ID（選填，用於正式 Google 登入按鈕）</label>
                 <input type="text" id="setGoogleClientId" placeholder="1234567890-xxxx.apps.googleusercontent.com">
               </div>
@@ -679,6 +687,24 @@
     </div>
   </footer>
 
-  <script src="app.js?v=2.4" defer></script>
+  <!-- ==================== 全站共用 Loading 讀條遮罩 ==================== -->
+  <div id="loadingOverlay" class="loading-overlay no-print" hidden role="status" aria-live="polite" aria-busy="true">
+    <div class="loading-card">
+      <div class="loading-spinner" aria-hidden="true"></div>
+      <h3 id="loadingTitle" class="loading-title">系統處理中…</h3>
+      <p id="loadingMessage" class="loading-message">請稍候，正在準備資料</p>
+      <div class="loading-bar-track" aria-hidden="true">
+        <div id="loadingProgressBar" class="loading-bar-fill" style="width: 15%"></div>
+      </div>
+      <span id="loadingPercent" class="loading-percent">15%</span>
+    </div>
+  </div>
+
+  <!-- Firebase v10 Compat SDK（無須建置工具，支援 GitHub Pages 直接連線 Auth + Firestore） -->
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
+  <script src="firebase-config.js?v=2.6" defer></script>
+  <script src="app.js?v=2.6" defer></script>
 </body>
 </html>
