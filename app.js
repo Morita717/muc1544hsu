@@ -2275,168 +2275,154 @@ Return strictly JSON:
       else document.getElementById("assessment").scrollIntoView({ behavior: "smooth" });
     });
 
-    // 登入頁籤切換
-    const googlePanel = document.getElementById("googleAuthPanel");
+    // Firebase 登入 / 註冊頁籤切換
+    const loginPanel = document.getElementById("loginPanel");
     const loginForm = document.getElementById("loginForm");
     const registerForm = document.getElementById("registerForm");
     document.querySelectorAll(".auth-tab").forEach((tab) => {
       tab.addEventListener("click", () => {
         const mode = tab.dataset.authTab;
         document.querySelectorAll(".auth-tab").forEach((b) => b.classList.toggle("active", b === tab));
-        googlePanel.hidden = mode !== "google";
-        loginForm.hidden = mode !== "login";
+        if (loginPanel) loginPanel.hidden = mode !== "login";
         registerForm.hidden = mode !== "register";
+        const lErr = document.getElementById("loginError");
+        const lInfo = document.getElementById("loginInfo");
+        const rErr = document.getElementById("registerError");
+        if (lErr) lErr.hidden = true;
+        if (lInfo) lInfo.hidden = true;
+        if (rErr) rErr.hidden = true;
       });
     });
+
+    function formatFirebaseAuthError(err) {
+      const code = err?.code || "";
+      const map = {
+        "auth/email-already-in-use": "此 Email 已經註冊過，請直接切換到「Firebase 登入」。",
+        "auth/invalid-email": "Email 格式不正確，請重新確認。",
+        "auth/weak-password": "密碼強度不足，請設定至少 6 個字元。",
+        "auth/invalid-credential": "Email 或密碼錯誤，請再試一次。",
+        "auth/user-not-found": "找不到此 Email 帳號，請先註冊。",
+        "auth/wrong-password": "密碼錯誤，請再試一次。",
+        "auth/popup-closed-by-user": "您已關閉 Google 登入視窗。",
+        "auth/unauthorized-domain": "此網域尚未加入 Firebase Authentication → Authorized domains（請加入 morita717.github.io）。",
+        "auth/operation-not-allowed": "請先至 Firebase Console → Authentication → Sign-in method 開啟此登入方式。"
+      };
+      return map[code] || err?.message || "登入失敗，請稍後再試。";
+    }
 
     // Firebase Google 登入按鈕
     const fbGoogleBtn = document.getElementById("firebaseGoogleLoginBtn");
     if (fbGoogleBtn) fbGoogleBtn.addEventListener("click", firebaseSignInWithGoogle);
 
-    // 學校信箱快速登入
-    document.getElementById("schoolEmailForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const errEl = document.getElementById("schoolEmailError");
-      const email = document.getElementById("schoolEmailInput").value.trim();
-      const name = document.getElementById("schoolDisplayName").value.trim();
-      const bg = document.getElementById("schoolBackground").value;
-      const settings = loadSettings();
-
-      if (!email || !name) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
-      if (!isEmailAllowedByDomain(email)) { errEl.textContent = I18N[state.lang].errDomain(settings.allowedDomains); errEl.hidden = false; return; }
-
-      const users = loadUsers();
-      const key = email.toLowerCase();
-      if (!users[key]) {
-        users[key] = { username: email, displayName: name, authType: "學校 Gmail", background: bg, createdAt: new Date().toISOString(), history: [] };
-        saveUsers(users);
-      }
-      state.currentUser = key;
-      localStorage.setItem(STORAGE_KEYS.SESSION, key);
-      errEl.hidden = true;
-      resetQuizPanelsToIntro();
-      renderAuthOrDashboard();
-    });
-
-    // 註冊（Firebase Email/Password 或本地帳號）
-    registerForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const errEl = document.getElementById("registerError");
-      const username = document.getElementById("regUsername").value.trim();
-      const displayName = document.getElementById("regDisplayName").value.trim();
-      const background = document.getElementById("regBackground").value;
-      const password = document.getElementById("regPassword").value;
-      if (!username || !displayName || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
-      if (password.length < 4) { errEl.textContent = t("errShortPass"); errEl.hidden = false; return; }
-
-      if (fb.enabled && fb.auth && username.includes("@")) {
-        if (password.length < 6) {
-          errEl.textContent = "使用 Firebase 註冊時，密碼至少需要 6 個字元。";
+    // 忘記密碼重設信
+    const resetPwdBtn = document.getElementById("resetPasswordBtn");
+    if (resetPwdBtn) {
+      resetPwdBtn.addEventListener("click", async () => {
+        const errEl = document.getElementById("loginError");
+        const infoEl = document.getElementById("loginInfo");
+        const email = document.getElementById("loginUsername").value.trim();
+        errEl.hidden = true;
+        infoEl.hidden = true;
+        if (!fb.enabled || !fb.auth) {
+          errEl.textContent = "Firebase 尚未連線，無法寄送重設密碼信。";
           errEl.hidden = false;
           return;
         }
-        showLoading("建立雲端帳號中", "正在註冊 Firebase 使用者…", 45);
+        if (!email) {
+          errEl.textContent = "請先在上方輸入您的 Email，再點選「忘記密碼」。";
+          errEl.hidden = false;
+          return;
+        }
+        showLoading("寄送重設信中", "正在透過 Firebase 寄送密碼重設信…", 50);
         try {
-          const cred = await fb.auth.createUserWithEmailAndPassword(username, password);
-          await cred.user.updateProfile({ displayName });
-          await syncUserProfileToFirestore(cred.user.uid, {
-            uid: cred.user.uid,
-            username,
-            displayName,
-            authType: "Firebase Email",
-            background
-          });
-          const users = loadUsers();
-          const key = username.toLowerCase();
-          users[key] = { uid: cred.user.uid, username, displayName, authType: "Firebase Email", background, createdAt: new Date().toISOString(), history: [] };
-          saveUsers(users);
-          state.currentUser = key;
-          localStorage.setItem(STORAGE_KEYS.SESSION, key);
-          errEl.hidden = true;
-          registerForm.reset();
-          resetQuizPanelsToIntro();
-          renderAuthOrDashboard();
+          await fb.auth.sendPasswordResetEmail(email);
+          infoEl.textContent = `✔ 已寄送密碼重設信至 ${email}，請前往信箱查收（含垃圾郵件匣）。`;
+          infoEl.hidden = false;
         } catch (err) {
-          errEl.textContent = `Firebase 註冊失敗：${err.message}`;
+          errEl.textContent = formatFirebaseAuthError(err);
           errEl.hidden = false;
         } finally {
           hideLoading();
         }
-        return;
-      }
+      });
+    }
 
-      const users = loadUsers();
-      const key = username.toLowerCase();
-      if (users[key]) { errEl.textContent = t("errUserExists"); errEl.hidden = false; return; }
-      users[key] = { username, displayName, authType: "本地帳號", background, passwordHash: hashPassword(key, password), createdAt: new Date().toISOString(), history: [] };
-      saveUsers(users);
-      state.currentUser = key;
-      localStorage.setItem(STORAGE_KEYS.SESSION, key);
-      errEl.hidden = true;
-      registerForm.reset();
-      resetQuizPanelsToIntro();
-      renderAuthOrDashboard();
-    });
-
-    // 登入（Firebase Email/Password 或本地帳號）
-    loginForm.addEventListener("submit", async (e) => {
+    // Firebase Email 註冊
+    registerForm.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const errEl = document.getElementById("loginError");
-      const username = document.getElementById("loginUsername").value.trim();
-      const password = document.getElementById("loginPassword").value;
+      const errEl = document.getElementById("registerError");
+      const email = document.getElementById("regUsername").value.trim();
+      const displayName = document.getElementById("regDisplayName").value.trim();
+      const background = document.getElementById("regBackground").value;
+      const password = document.getElementById("regPassword").value;
 
-      if (fb.enabled && fb.auth && username.includes("@")) {
-        showLoading("登入雲端帳號中", "正在驗證 Firebase 帳號與同步測驗紀錄…", 45);
-        try {
-          await fb.auth.signInWithEmailAndPassword(username, password);
-          errEl.hidden = true;
-          loginForm.reset();
-          resetQuizPanelsToIntro();
-          renderAuthOrDashboard();
-        } catch (err) {
-          errEl.textContent = `Firebase 登入失敗：${err.message}`;
-          errEl.hidden = false;
-        } finally {
-          hideLoading();
-        }
-        return;
-      }
-
-      const key = username.toLowerCase();
-      const target = loadUsers()[key];
-      if (!target || target.passwordHash !== hashPassword(key, password)) {
-        errEl.textContent = t("errInvalidLogin");
+      if (!email || !displayName || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
+      if (!isEmailAllowedByDomain(email)) { errEl.textContent = I18N[state.lang].errDomain(loadSettings().allowedDomains); errEl.hidden = false; return; }
+      if (password.length < 6) { errEl.textContent = "密碼長度至少需要 6 個字元。"; errEl.hidden = false; return; }
+      if (!fb.enabled || !fb.auth) {
+        errEl.textContent = "Firebase 尚未初始化完成，請確認 firebase-config.js 與網路連線。";
         errEl.hidden = false;
         return;
       }
-      state.currentUser = key;
-      localStorage.setItem(STORAGE_KEYS.SESSION, key);
-      errEl.hidden = true;
-      loginForm.reset();
-      resetQuizPanelsToIntro();
-      renderAuthOrDashboard();
+
+      showLoading("建立 Firebase 帳號中", "正在註冊使用者並同步至雲端資料庫…", 45);
+      try {
+        const cred = await fb.auth.createUserWithEmailAndPassword(email, password);
+        await cred.user.updateProfile({ displayName });
+        await syncUserProfileToFirestore(cred.user.uid, {
+          uid: cred.user.uid,
+          username: email,
+          displayName,
+          authType: "Firebase Email",
+          background
+        });
+        const users = loadUsers();
+        const key = email.toLowerCase();
+        users[key] = { uid: cred.user.uid, username: email, displayName, authType: "Firebase Email", background, createdAt: new Date().toISOString(), history: [] };
+        saveUsers(users);
+        state.currentUser = key;
+        localStorage.setItem(STORAGE_KEYS.SESSION, key);
+        errEl.hidden = true;
+        registerForm.reset();
+        resetQuizPanelsToIntro();
+        renderAuthOrDashboard();
+      } catch (err) {
+        errEl.textContent = formatFirebaseAuthError(err);
+        errEl.hidden = false;
+      } finally {
+        hideLoading();
+      }
     });
 
-    // 示範帳號
-    document.getElementById("demoAccountBtn").addEventListener("click", () => {
-      const users = loadUsers();
-      const demoKey = "demo_student";
-      if (!users[demoKey]) {
-        users[demoKey] = {
-          username: "demo_student",
-          displayName: state.lang === "ja" ? "山田 太郎（デモ）" : "山田 太郎（示範學生）",
-          authType: "本地示範",
-          background: "3to5",
-          passwordHash: hashPassword(demoKey, "1234"),
-          createdAt: new Date().toISOString(),
-          history: []
-        };
-        saveUsers(users);
+    // Firebase Email 登入
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("loginError");
+      const infoEl = document.getElementById("loginInfo");
+      const email = document.getElementById("loginUsername").value.trim();
+      const password = document.getElementById("loginPassword").value;
+      if (infoEl) infoEl.hidden = true;
+
+      if (!fb.enabled || !fb.auth) {
+        errEl.textContent = "Firebase 尚未初始化完成，請確認 firebase-config.js 與網路連線。";
+        errEl.hidden = false;
+        return;
       }
-      state.currentUser = demoKey;
-      localStorage.setItem(STORAGE_KEYS.SESSION, demoKey);
-      resetQuizPanelsToIntro();
-      renderAuthOrDashboard();
+      if (!email || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
+
+      showLoading("登入 Firebase 中", "正在驗證帳號並同步雲端測驗紀錄…", 45);
+      try {
+        await fb.auth.signInWithEmailAndPassword(email, password);
+        errEl.hidden = true;
+        loginForm.reset();
+        resetQuizPanelsToIntro();
+        renderAuthOrDashboard();
+      } catch (err) {
+        errEl.textContent = formatFirebaseAuthError(err);
+        errEl.hidden = false;
+      } finally {
+        hideLoading();
+      }
     });
 
     // 登出 & CSV
