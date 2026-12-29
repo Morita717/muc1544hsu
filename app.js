@@ -948,18 +948,54 @@
       updateGeminiStatusUI("offline", t("geminiStatusOffline"));
       return;
     }
-    updateGeminiStatusUI("offline", "正在偵測此金鑰可用的 Gemini 模型…");
+    updateGeminiStatusUI("offline", "正在偵測此金鑰可用且有額度的 Gemini 模型…");
     try {
       const models = await fetchAvailableGeminiModels(cfg.apiKey);
       if (!models.length) {
         throw new Error("找不到支援 generateContent 的 Gemini 模型");
       }
-      const chosen = (cfg.model !== "auto" && models.includes(cfg.model)) ? cfg.model : models[0];
-      populateGeminiModelSelect(models, chosen);
-      localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, chosen);
+      // 把使用者指定的模型排第一，接著優先試 flash-lite / flash
+      const ordered = [];
+      if (cfg.model !== "auto" && models.includes(cfg.model)) ordered.push(cfg.model);
+      const flashLiteFirst = [...models].sort((a, b) => {
+        const s = (n) => (n.includes("flash-lite") ? 20 : n.includes("flash") ? 10 : 0) + (n.includes("preview") ? -2 : 0);
+        return s(b) - s(a) || b.localeCompare(a);
+      });
+      for (const m of flashLiteFirst) {
+        if (!ordered.includes(m)) ordered.push(m);
+      }
 
-      await callGeminiJSON('Return strictly JSON: {"ok": true}');
-      updateGeminiStatusUI("online", `✔ 已自動連線至 ${chosen}（共偵測到 ${models.length} 個可用模型），可啟用 AI 口說評分與動態出題！`);
+      const candidates = ordered.slice(0, 6);
+      let workingModel = null;
+      let lastErr = null;
+      for (const m of candidates) {
+        updateGeminiStatusUI("offline", `正在嘗試連線模型：${m} …`);
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(cfg.apiKey)}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: 'Return strictly JSON: {"ok": true}' }] }],
+            generationConfig: { responseMimeType: "application/json", temperature: 0 }
+          })
+        });
+        if (res.ok) {
+          workingModel = m;
+          break;
+        }
+        const errText = await res.text();
+        lastErr = `HTTP ${res.status} (${m}): ${errText.slice(0, 100)}`;
+        // 遇到 404 或 429 就自動換下一個有額度的模型試
+        if (res.status !== 404 && res.status !== 429) break;
+      }
+
+      populateGeminiModelSelect(models, workingModel || ordered[0]);
+      if (workingModel) {
+        localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, workingModel);
+        updateGeminiStatusUI("online", `✔ 已自動連線至有額度的模型：${workingModel}（共偵測 ${models.length} 個模型），可啟用 AI 口說評分與動態出題！`);
+      } else {
+        throw new Error(`${lastErr || "所有候選模型皆回傳額度不足 (429)"} — 請檢查 Google AI Studio 免費額度或帳單設定；不連 Gemini 仍可使用本地 Can-Do 評分完整測驗。`);
+      }
     } catch (err) {
       updateGeminiStatusUI("error", `✘ 連線失敗：${err.message}`);
     }
