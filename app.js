@@ -809,7 +809,7 @@
     const baseGroup = document.getElementById("mercuryBaseUrlGroup");
     const sel = document.getElementById("geminiModelSelect");
     const keyInput = document.getElementById("geminiApiKeyInput");
-    if (baseGroup) baseGroup.hidden = provider !== "mercury";
+    if (baseGroup) baseGroup.hidden = true;
     if (keyInput) keyInput.placeholder = provider === "mercury" ? "sk-mercury-..." : "AIza...";
     if (!sel) return;
     if (provider === "mercury") {
