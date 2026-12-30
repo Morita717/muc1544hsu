@@ -56,15 +56,28 @@
           </p>
         </div>
 
-        <!-- 教師鎖定畫面 -->
+        <!-- 教師鎖定畫面（直接以教師帳號登入 Firebase，無須 Google 驗證） -->
         <div id="teacherLockBox" class="card teacher-lock-card">
-          <h3>進入教師管理檢視</h3>
-          <p class="muted">請輸入教師管理密碼（預設密碼：<code>teacher2026</code>，登入後可於系統設定中更改）。</p>
-          <form id="teacherLoginForm" class="teacher-login-row">
-            <input type="password" id="teacherPinInput" required placeholder="teacher2026" aria-label="教師管理密碼">
-            <button type="submit" class="btn btn-primary">解鎖教師檢視</button>
+          <h3>教師帳號登入（直接同步雲端全班資料）</h3>
+          <p class="muted">輸入教師帳號與密碼（如 <code>@me.mcu.edu.tw</code> 帳號）即可直接連線 Firebase 檢視所有學生作答與寫作成效，無須透過 Google 驗證。</p>
+          <form id="teacherAccountLoginForm" style="margin-top: 1rem;">
+            <div class="form-group">
+              <label for="teacherEmailInput">教師帳號（Email）</label>
+              <input type="email" id="teacherEmailInput" required autocomplete="email" placeholder="例：liu@me.mcu.edu.tw">
+            </div>
+            <div class="form-group">
+              <label for="teacherAccountPassInput">密碼</label>
+              <input type="password" id="teacherAccountPassInput" required autocomplete="current-password" placeholder="請輸入密碼">
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">登入教師帳號並載入全班資料</button>
           </form>
-          <p id="teacherLoginError" class="form-error" role="alert" hidden style="margin-top: 0.8rem; max-width: 420px;"></p>
+
+          <div class="divider-text"><span>或使用教師管理密碼快速解鎖</span></div>
+          <form id="teacherLoginForm" class="teacher-login-row" style="margin-top: 0;">
+            <input type="password" id="teacherPinInput" required placeholder="請輸入教師管理密碼" aria-label="教師管理密碼">
+            <button type="submit" class="btn btn-outline">密碼解鎖</button>
+          </form>
+          <p id="teacherLoginError" class="form-error" role="alert" hidden style="margin-top: 0.85rem;"></p>
         </div>
 
         <!-- 教師儀表板內容 -->
@@ -76,11 +89,23 @@
               <p id="teacherFbStatus" class="muted">Firebase：初始化中…</p>
             </div>
             <div class="student-actions">
-              <button type="button" id="teacherGoogleAuthBtn" class="btn btn-outline btn-sm" hidden>Google 帳號驗證（同步雲端）</button>
+              <button type="button" id="teacherInlineAuthToggleBtn" class="btn btn-outline btn-sm" hidden>登入教師帳號以同步雲端</button>
               <button type="button" id="teacherSyncBtn" class="btn btn-outline btn-sm">重新同步 Firestore</button>
               <button type="button" id="teacherExportCsvBtn" class="btn btn-primary btn-sm">匯出全部紀錄 (CSV)</button>
-              <button type="button" id="teacherLockBtn" class="btn btn-ghost btn-sm">鎖定後台</button>
+              <button type="button" id="teacherLockBtn" class="btn btn-ghost btn-sm">登出 / 鎖定後台</button>
             </div>
+          </div>
+
+          <!-- 若以密碼解鎖且尚未連線 Firebase，展開行內教師帳號登入（免 Google 驗證） -->
+          <div id="teacherInlineAuthBox" class="card" hidden style="margin-bottom: 1.25rem; border-left: 2px solid var(--accent);">
+            <h4 style="margin-bottom: 0.4rem;">連線 Firebase 雲端資料庫（免 Google 驗證）</h4>
+            <p class="muted" style="margin-bottom: 0.85rem;">請輸入教師 <code>@me.mcu.edu.tw</code> 帳號與密碼，登入後即可即時讀取全班學生作答、寫作成效與發布雲端題庫。</p>
+            <form id="teacherInlineAuthForm" class="table-filter-row" style="margin-bottom: 0;">
+              <input type="email" id="teacherInlineEmail" required placeholder="例：liu@me.mcu.edu.tw">
+              <input type="password" id="teacherInlinePass" required placeholder="請輸入密碼">
+              <button type="submit" class="btn btn-primary btn-sm">連線並同步全班資料</button>
+            </form>
+            <p id="teacherInlineAuthErr" class="form-error" role="alert" hidden style="margin-top: 0.65rem; margin-bottom: 0;"></p>
           </div>
 
           <div class="teacher-toolbar">
@@ -249,7 +274,7 @@
             <div class="card">
               <h3 style="margin-bottom: 0.85rem;">已發布的雲端題庫（Firestore: questions）</h3>
               <div id="publishedBankList" class="review-list">
-                <p class="muted">尚未載入雲端題庫，請先完成上方 Google 帳號驗證後點擊「重新整理雲端題庫」。</p>
+                <p class="muted">尚未載入雲端題庫，請登入教師帳號後點擊「重新整理雲端題庫」。</p>
               </div>
             </div>
           </div>
@@ -314,6 +339,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
   <script src="firebase-config.js?v=4.0" defer></script>
   <script src="question-bank.js?v=4.1" defer></script>
-  <script src="teacher.js?v=5.2" defer></script>
+  <script src="teacher.js?v=5.3" defer></script>
 </body>
 </html>

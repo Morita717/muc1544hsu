@@ -2086,7 +2086,11 @@
       dashPill.textContent = "AI: Gemma 4 (MCU 專屬)";
     }
     const adminBtn = document.getElementById("adminPortalQuickBtn");
-    if (adminBtn) adminBtn.hidden = !isAdminUser();
+    if (adminBtn) {
+      adminBtn.hidden = false;
+      adminBtn.className = isAdminUser() ? "btn btn-accent btn-sm" : "btn btn-outline btn-sm";
+      adminBtn.textContent = isAdminUser() ? "進入教師控制介面 ↗" : "教師入口 ↗";
+    }
 
     renderHistoryTable(user.history || []);
     updateWritingDifficultyBadges(user.creativeHistory || []);

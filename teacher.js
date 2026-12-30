@@ -154,11 +154,13 @@
   function initFirebase() {
     const cfg = getActiveFirebaseConfig();
     const statusEl = document.getElementById("teacherFbStatus");
-    const gBtn = document.getElementById("teacherGoogleAuthBtn");
+    const inlineBtn = document.getElementById("teacherInlineAuthToggleBtn");
+    const inlineBox = document.getElementById("teacherInlineAuthBox");
     if (!cfg || !window.firebase) {
       fb.enabled = false;
       statusEl.textContent = "Firebase：尚未設定（目前僅顯示本機資料）";
-      if (gBtn) gBtn.hidden = true;
+      if (inlineBtn) inlineBtn.hidden = true;
+      if (inlineBox) inlineBox.hidden = true;
       return;
     }
     try {
@@ -173,24 +175,60 @@
       fb.auth.onAuthStateChanged(async (user) => {
         fb.user = user || null;
         if (user) {
-          statusEl.textContent = `✔ Firebase 已連線（專案：${cfg.projectId}）｜目前帳號：${user.email || user.uid}`;
-          if (gBtn) gBtn.hidden = true;
+          statusEl.textContent = `✔ Firebase 已連線（專案：${cfg.projectId}）｜目前教師帳號：${user.email || user.uid}`;
+          if (inlineBtn) inlineBtn.hidden = true;
+          if (inlineBox) inlineBox.hidden = true;
           if (String(user.email || "").toLowerCase() === "liu@me.mcu.edu.tw" && !teacherUnlocked) {
             sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
-            unlockTeacherDashboardUI("管理員已解鎖");
+            unlockTeacherDashboardUI("教師已登入");
           }
           if (teacherUnlocked) {
             await syncAllCloudRecords();
             renderDashboard();
           }
         } else {
-          statusEl.textContent = `Firebase 已就緒（專案：${cfg.projectId}），請點選「Google 帳號驗證」以讀取雲端班級資料。`;
-          if (gBtn) gBtn.hidden = false;
+          statusEl.textContent = `Firebase 已就緒（專案：${cfg.projectId}），請登入教師帳號（如 liu@me.mcu.edu.tw）以自動同步雲端全班資料。`;
+          if (inlineBtn) inlineBtn.hidden = false;
         }
       });
     } catch (err) {
       fb.enabled = false;
       statusEl.textContent = `✘ Firebase 初始化失敗：${err.message}`;
+    }
+  }
+
+  function isAllowedTeacherEmail(email) {
+    const e = String(email || "").trim().toLowerCase();
+    return e.endsWith("@me.mcu.edu.tw") || e.endsWith("@mail.mcu.edu.tw");
+  }
+
+  async function signInTeacherWithEmail(email, password) {
+    const cleanEmail = String(email || "").trim().toLowerCase();
+    if (!cleanEmail || !password) throw new Error("請輸入教師帳號與密碼。");
+    if (!isAllowedTeacherEmail(cleanEmail)) {
+      throw new Error("僅限使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 教師帳號登入。");
+    }
+    if (!fb.enabled || !fb.auth) {
+      throw new Error("Firebase 尚未初始化完成，請確認網路連線。");
+    }
+    showLoading("登入教師帳號中", "正在驗證帳號並連線 Firebase 同步全班資料…", 45);
+    try {
+      const cred = await fb.auth.signInWithEmailAndPassword(cleanEmail, password);
+      fb.user = cred.user;
+      sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+      localStorage.setItem("jp_cefr_admin_session", "1");
+      unlockTeacherDashboardUI(`教師：${cleanEmail.split("@")[0]}`);
+      await syncAllCloudRecords();
+      renderDashboard();
+      return cred.user;
+    } catch (err) {
+      const code = err?.code || "";
+      if (code === "auth/invalid-credential" || code === "auth/wrong-password" || code === "auth/user-not-found") {
+        throw new Error("教師帳號或密碼錯誤，請再確認。");
+      }
+      throw new Error(err?.message || "登入失敗，請稍後再試。");
+    } finally {
+      hideLoading();
     }
   }
 
@@ -247,7 +285,7 @@
         console.warn("writing_submissions read skipped:", wErr);
       }
     } catch (err) {
-      alert(`讀取 Firestore 失敗：${err.message}\n（請確認已完成 Google 登入且 Firestore Rules 允許讀取）`);
+      alert(`讀取 Firestore 失敗：${err.message}\n（請確認已登入 @me.mcu.edu.tw 教師帳號且 Firestore Rules 允許讀取）`);
     } finally {
       hideLoading();
     }
@@ -507,13 +545,33 @@
   }
 
   function bindEvents() {
+    // 1. 主要方式：直接以教師 Email + 密碼登入 Firebase（免 Google 驗證，立即同步所有學生作答）
+    const accForm = document.getElementById("teacherAccountLoginForm");
+    if (accForm) {
+      accForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("teacherLoginError");
+        errEl.hidden = true;
+        const email = document.getElementById("teacherEmailInput").value.trim();
+        const pass = document.getElementById("teacherAccountPassInput").value;
+        try {
+          await signInTeacherWithEmail(email, pass);
+          accForm.reset();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.hidden = false;
+        }
+      });
+    }
+
+    // 2. 次要方式：教師管理密碼解鎖
     document.getElementById("teacherLoginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       const pin = document.getElementById("teacherPinInput").value;
       const errEl = document.getElementById("teacherLoginError");
       if (fb.enabled && fb.db) await pullCloudSettings();
       if (!isPinValid(pin)) {
-        errEl.textContent = "密碼錯誤，請再試一次（初始預設：teacher2026；若已在其他裝置修改過密碼，請確認 Firestore Rules 已開放 settings 讀取）。";
+        errEl.textContent = "密碼錯誤，請再試一次（或使用上方教師帳號 Email 登入）。";
         errEl.hidden = false;
         return;
       }
@@ -521,32 +579,62 @@
       sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
       unlockTeacherDashboardUI("已解鎖");
       document.getElementById("teacherPinInput").value = "";
-      if (fb.enabled && fb.user) await syncAllCloudRecords();
+      if (fb.enabled && fb.user) {
+        await syncAllCloudRecords();
+      } else {
+        const inlineBox = document.getElementById("teacherInlineAuthBox");
+        if (inlineBox) inlineBox.hidden = false;
+      }
       renderDashboard();
     });
 
-    document.getElementById("teacherLockBtn").addEventListener("click", () => {
+    document.getElementById("teacherLockBtn").addEventListener("click", async () => {
       teacherUnlocked = false;
       sessionStorage.removeItem("jp_cefr_admin_autounlock");
       localStorage.removeItem("jp_cefr_admin_session");
+      if (fb.enabled && fb.auth && fb.user) {
+        try { await fb.auth.signOut(); } catch { /* ignore */ }
+      }
       document.getElementById("teacherLockBox").hidden = false;
       document.getElementById("teacherDashboardBox").hidden = true;
       document.getElementById("teacherHeaderStatus").textContent = "尚未解鎖";
       document.getElementById("teacherHeaderStatus").classList.remove("logged-in");
     });
 
-    document.getElementById("teacherGoogleAuthBtn").addEventListener("click", async () => {
-      if (!fb.enabled || !fb.auth) return;
-      try {
-        await fb.auth.signInWithPopup(new window.firebase.auth.GoogleAuthProvider());
-      } catch (err) {
-        alert(`Google 驗證失敗：${err.message}`);
-      }
-    });
+    // 行內教師帳號登入（取代 Google 驗證按鈕）
+    const inlineToggleBtn = document.getElementById("teacherInlineAuthToggleBtn");
+    if (inlineToggleBtn) {
+      inlineToggleBtn.addEventListener("click", () => {
+        const box = document.getElementById("teacherInlineAuthBox");
+        if (box) box.hidden = !box.hidden;
+      });
+    }
+    const inlineForm = document.getElementById("teacherInlineAuthForm");
+    if (inlineForm) {
+      inlineForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("teacherInlineAuthErr");
+        errEl.hidden = true;
+        try {
+          await signInTeacherWithEmail(
+            document.getElementById("teacherInlineEmail").value,
+            document.getElementById("teacherInlinePass").value
+          );
+          inlineForm.reset();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.hidden = false;
+        }
+      });
+    }
 
     document.getElementById("teacherSyncBtn").addEventListener("click", async () => {
       if (!fb.enabled || !fb.user) {
-        alert("請先點選「Google 帳號驗證」登入 Firebase 後再同步雲端資料。");
+        const box = document.getElementById("teacherInlineAuthBox");
+        if (box) {
+          box.hidden = false;
+          box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
         return;
       }
       await syncAllCloudRecords();
@@ -638,7 +726,7 @@
     updateBankSummary();
     const listEl = document.getElementById("publishedBankList");
     if (!fb.enabled || !fb.db || !fb.user) {
-      listEl.innerHTML = `<p class="muted">請先點選上方「Google 帳號驗證（同步雲端）」以讀取 Firestore 題庫。</p>`;
+      listEl.innerHTML = `<p class="muted">請先登入教師帳號（免 Google 驗證）以讀取 Firestore 雲端題庫。</p>`;
       return;
     }
     showLoading("載入雲端題庫", "正在從 Firestore questions 讀取已審查題目…", 50);
@@ -691,7 +779,7 @@
 
   async function generateAiDraftQuestions() {
     if (!fb.user) {
-      alert("請先點選上方「Google 帳號驗證（同步雲端）」登入 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號。");
+      alert("請先登入教師帳號（如 liu@me.mcu.edu.tw）再呼叫 AI 生成草稿題。");
       return;
     }
     showLoading("AI 生成草稿中", "正在呼叫後端 Mercury API 生成 A1–C2 共 6 題草稿…", 45);
