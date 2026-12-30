@@ -35,6 +35,32 @@
 
   const LEVEL_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
   const LEVEL_WEIGHTS = { A1: 1.0, A2: 1.2, B1: 1.4, B2: 1.6, C1: 1.8, C2: 2.0 };
+  const GUEST_KEY = "guest@mcu.edu.tw";
+  const GUEST_PASS = "guest001";
+  const ADMIN_KEY = "admin";
+  const ADMIN_DEFAULT_PASS = "admin2026";
+
+  function hashAdminPin(pin) {
+    const input = `cefr_teacher_pin_v4::${String(pin || "")}`;
+    let h1 = 0xdeadbeef ^ input.length;
+    let h2 = 0x41c6ce57 ^ input.length;
+    for (let i = 0; i < input.length; i++) {
+      const ch = input.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, "0") + (h1 >>> 0).toString(16).padStart(8, "0");
+  }
+
+  function isGuestUser() {
+    return state.currentUser === GUEST_KEY;
+  }
+
+  function isAdminUser() {
+    return state.currentUser === ADMIN_KEY;
+  }
 
   const state = {
     lang: localStorage.getItem(STORAGE_KEYS.LANG) === "ja" ? "ja" : "zh-TW",
@@ -70,20 +96,22 @@
     "zh-TW": {
       pageTitle: "CEFR 日語能力正式診斷與教學研究平台 | 日本語CEFRガイド＆実測",
       brandTitle: "日本語 CEFR 導覽與實測",
-      brandSubtitle: "日語教育研究用・v2.0 正式評量版",
-      navOrigin: "由來與演變",
-      navSteps: "完整認識步驟",
-      navLevels: "A1–C2 級別表",
-      navTest: "登入與綜合實測",
+      brandSubtitle: "日語教育研究用・正式評量平台",
+      navOrigin: "由來與官網",
+      navSteps: "認識步驟",
+      navLevels: "A1–C2 指標",
+      navTest: "綜合實測",
+      navStudio: "短歌・俳句・寫作",
       navTeacher: "教師管理",
       headerLoginBtn: "尚未登入",
       heroEyebrow: "Common European Framework of Reference for Languages",
       heroTitle: "從零認識 CEFR，進行更貼近正式標準的日語綜合實測",
-      heroDesc: "本平台專為日語學習者與日文研究所教學研究設計：結合 CEFR 歷史脈絡、四步驟導覽、亂序筆試題庫、日語「口說 Can-Do」語音評量（支援 Gemini AI 評分）、改良版加權細分級演算法（如 B1.1 / B1.2），以及完整的教師管理檢視介面。",
-      heroBtnLearn: "開始認識 CEFR",
+      heroDesc: "本平台專為日語學習者與日文研究所教學研究設計：整合歐洲理事會 CEFR 與日本 CEFR-J／JF Standard 官方基準、60 題校正核心題庫筆試、語音限定日語「口說 Can-Do」實測，以及 AI 互動短歌・俳句創作與段階式商業書信寫作演習。",
+      heroBtnLearn: "CEFR 架構與官網導覽",
       heroBtnTest: "登入並參加綜合實測",
+      heroBtnStudio: "短歌・俳句・日語寫作演習",
       heroBtnTeacher: "教師管理後台",
-      heroPrivacy: "※ 學生基本資料與成績預設僅儲存於本機瀏覽器（localStorage）；僅在主動啟用 Gemini 評分或 AI 出題時，會透過使用者設定的 API 金鑰呼叫 Google Gemini 服務。",
+      heroPrivacy: "※ 本平台採銘傳大學信箱驗證（@me.mcu.edu.tw / @mail.mcu.edu.tw）；測驗與寫作成績將自動保存至您的個人帳號並同步雲端，供學習進度追蹤與教師檢視成效。",
       heroCardBadge: "六大能力階梯（含細分級）",
       miniC2: "精通・學術與高階母語級運用",
       miniC1: "流利・精準表達複雜專業議題",
@@ -91,9 +119,9 @@
       miniB1: "中級・獨立處理生活與工作情境",
       miniA2: "初級・簡單日常對話與資訊交換",
       miniA1: "入門・基礎問候與自我介紹",
-      originTag: "PART 01 · ORIGIN & HISTORY",
-      originTitle: "CEFR 的由來與日本日語教育的接軌",
-      originSubtitle: "CEFR 不只是一套分級標準，更是推動「跨語言透明比較」與「以溝通行動為核心」的教育哲學。",
+      originTag: "PART 01 · ORIGIN & OFFICIAL RESOURCES",
+      originTitle: "CEFR 的由來、官方權威網站與日本日語教育接軌",
+      originSubtitle: "CEFR 不只是一套分級標準，更是推動「跨語言透明比較」與「以溝通行動為核心」的教育哲學。下方同時彙整歐洲理事會 CEFR 與日本 CEFR-J／JF 標準官方入口，方便查閱第一手文獻。",
       stepsTag: "PART 02 · STEP-BY-STEP GUIDE",
       stepsTitle: "四個步驟完整理解 CEFR 核心架構",
       stepsSubtitle: "請依序點擊以下四個步驟，建立完整的評量觀念後，即可進入正式風格的綜合實測。",
@@ -104,9 +132,9 @@
       levelsTitle: "CEFR A1–C2 日語能力指標與 JLPT 參考對照",
       levelsSubtitle: "點擊任意級別，查看該級別的日語 Can-Do 具體表現、語言特徵，以及與 JLPT（日本語能力試驗）之參考對應。",
       jlptDisclaimer: "※ 學術備註：JLPT 主要評量「文字語彙・文法・讀解・聽解」（受容能力），而 CEFR 同時涵蓋「產出（說寫）」、「互動」與「仲介」能力，因此對照表僅供教學與研究參考。",
-      assessTag: "PART 04 · AUTH, GEMINI & CEFR ASSESSMENT",
-      assessTitle: "學生登入（學校 Gmail / 本地帳號）& 日語筆試＋口說 Can-Do 實測",
-      assessSubtitle: "支援 Google 學校帳號登入與 Gemini AI 串接（口說 Can-Do 評分、動態亂序出題），亦可直接以本地離線帳號進行測驗。",
+      assessTag: "PART 04 · STUDENT AUTH & CEFR ASSESSMENT",
+      assessTitle: "銘傳大學學生登入 & 日語筆試＋口說 Can-Do 實測",
+      assessSubtitle: "請使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號透過 Google 或 Email 登入；筆試自 60 題校正核心題庫與教師審核雲端題庫亂序抽題，口說則由 AI 依 CEFR Can-Do 四維度量表評分並自動存檔。",
       tabGoogle: "Google / Gemini 串接",
       tabLogin: "本地登入",
       tabRegister: "註冊本地帳號",
@@ -138,7 +166,7 @@
       btnExportCsv: "匯出紀錄 (CSV)",
       btnLogout: "登出帳號",
       quizIntroTitle: "日語 CEFR 正式綜合實測（筆試亂序 + 口說 Can-Do）",
-      quizIntroDesc: "本實測包含兩大部分：(1) 筆試受容評量（每次測驗皆進行亂序抽題與選項洗牌，並可選擇由 Gemini 動態生成新題）；(2) 日語口說 Can-Do 產出評量（可錄音、即時語音轉寫，並依 CEFR 4 項 Can-Do 指標給分）。兩者合併後計算出正式風格的細分級報告。",
+      quizIntroDesc: "本實測包含兩大部分：(1) 筆試受容評量（每次測驗皆自 60 題校正核心題庫與教師審核雲端題庫進行亂序抽題與選項洗牌）；(2) 日語口說 Can-Do 產出評量（支援錄音、即時語音轉寫，並由 AI 依 CEFR 4 項 Can-Do 指標評分）。兩者合併後自動存檔並產出正式風格的細分級報告。",
       optIncludeSpeaking: "包含日語口說 Can-Do 實測（推薦・使結果更貼近正式 CEFR）",
       optUseGeminiQuestions: "嘗試透過 Gemini 動態從網路／AI 生成全新亂序題目（需已設定 API Key）",
       specCountVal: "18 題（亂序）",
@@ -156,7 +184,7 @@
       speakingTaskLabel: "本次口說任務（可切換題目難度）",
       btnStartRecord: "開始錄音並即時轉寫日語",
       btnStopRecord: "停止錄音",
-      labelTranscript: "日語口說轉寫內容（系統會自動辨識填入，您也可手動修正或直接輸入）",
+      labelTranscript: "日語口說語音轉寫結果（禁止手動編輯，僅限使用麥克風語音轉文字）",
       rubricPreviewTitle: "口說評分標準（CEFR / JF Can-Do 四維度量表，滿分 20 分）",
       rubricDim1: "課題遂行 (Task)",
       rubricDim1Desc: "是否完整回應題目情境與 Can-Do 任務",
@@ -181,7 +209,7 @@
       breakdownTitle: "A1–C2 各級別答對率分析（筆試受容能力）",
       speakingResultTitle: "日語口說 Can-Do 四維度評分明細",
       reviewTitle: "逐題作答回顧與解析",
-      historyTitle: "個人歷史測驗紀錄（本地＋Firebase 雲端雙重保存）",
+      historyTitle: "個人歷史測驗紀錄",
       btnClearHistory: "清除個人紀錄",
       thDate: "測驗日期時間",
       thLevel: "評定細分級",
@@ -215,7 +243,10 @@
       tSetPin: "更新教師管理密碼（空白則維持不變）",
       tSetWeight: "綜合評定時「筆試 : 口說」權重",
       btnSaveSettings: "儲存教師設定",
-      footerText: "CEFR 日語正式診斷與教學研究平台（Prototype v2.0）｜HTML5 + CSS3 + Vanilla JavaScript｜支援 Google / Gemini 串接與教師管理。",
+      studioTag: "PART 05 · JAPANESE CREATIVE & WRITING STUDIO",
+      studioTitle: "日語表現演習：短歌・俳句小遊戲 & 段階式日語／商業書信寫作",
+      studioSubtitle: "由 AI 每次即時生成不重複題目並提供專業批改與添削示範：從趣味的「短歌（5・7・5・7・7）」與「俳句（5・7・5）」切入，進階至「先看範例 → AI 改編新題 → 實戰寫作」五階段訓練（一般日常短文一路晉級至正式商業書信）。完成後自動上傳至雲端資料庫供教師查閱學習成效。",
+      footerText: "CEFR 日語正式診斷與教學研究平台｜銘傳大學應用日語教學研究系統｜支援雲端自動存檔與 AI 口說 Can-Do 評量。",
       footerRef: "參考基準：Council of Europe CEFR (2001 / 2020 Companion Volume)、国際交流基金 JF日本語教育スタンダード、文化庁「日本語教育の参照枠」。",
       // 動態文字
       errEmpty: "請填寫所有必填欄位。",
@@ -240,20 +271,22 @@
     ja: {
       pageTitle: "日本語CEFR公式診断＆教育研究プラットフォーム | CEFR 日語實測",
       brandTitle: "日本語 CEFR ガイド＆実測",
-      brandSubtitle: "日本語教育研究用・v2.0 正式評価版",
-      navOrigin: "由来と歴史",
-      navSteps: "4ステップ解説",
-      navLevels: "A1–C2 指標表",
-      navTest: "ログイン＆総合実測",
+      brandSubtitle: "日本語教育研究用・正式評価プラットフォーム",
+      navOrigin: "由来・公式サイト",
+      navSteps: "4ステップ",
+      navLevels: "A1–C2 指標",
+      navTest: "総合実測",
+      navStudio: "短歌・俳句・作文",
       navTeacher: "教員管理",
       headerLoginBtn: "未ログイン",
       heroEyebrow: "Common European Framework of Reference for Languages",
       heroTitle: "CEFRを体系的に理解し、より実践的な日本語総合診断を行う",
-      heroDesc: "日本語学習者および大学院教育研究向けに設計された診断プラットフォームです。シャッフル出題の筆記テスト、日本語「話すこと（Can-Do）」音声評価（Gemini AI対応）、細分化レベル判定（B1.1 / B1.2等）、教員管理画面を備えています。",
-      heroBtnLearn: "CEFRを学ぶ",
+      heroDesc: "日本語学習者および大学院教育研究向けに設計された診断プラットフォームです。欧州評議会CEFR・CEFR-J・JFスタンダード公式資料、検証済み60問筆記テスト、音声限定スピーキングCan-Do、さらにAI出題の短歌・俳句・段階式ビジネス文書ライティングを備えています。",
+      heroBtnLearn: "CEFR構造・公式資料",
       heroBtnTest: "ログインして実測へ",
+      heroBtnStudio: "短歌・俳句・作文演習へ",
       heroBtnTeacher: "教員管理画面",
-      heroPrivacy: "※ 学習者データと結果は原則ブラウザ内（localStorage）のみに保存されます。Gemini採点やAI出題を有効化した場合のみ、設定したAPIキー経由でGoogle Geminiへ送信されます。",
+      heroPrivacy: "※ 本プラットフォームは銘伝大学メール認証（@me.mcu.edu.tw / @mail.mcu.edu.tw）専用です。診断・作文結果はアカウントへ自動保存され、教員が確認できます。",
       heroCardBadge: "6段階・細分化レベル尺度",
       miniC2: "熟達・学術的かつ高度な運用力",
       miniC1: "流暢・複雑な専門内容を的確に表現",
@@ -261,9 +294,9 @@
       miniB1: "中級・日常や職場の場面に自立対応",
       miniA2: "初級・身近な話題での簡単なやり取り",
       miniA1: "入門・基本的な挨拶と自己紹介",
-      originTag: "PART 01 · ORIGIN & HISTORY",
-      originTitle: "CEFRの由来と日本の日本語教育への展開",
-      originSubtitle: "CEFRは単なる等級表ではなく、「行動中心アプローチ」と「複言語・複文化主義」に基づく共通枠組みです。",
+      originTag: "PART 01 · ORIGIN & OFFICIAL RESOURCES",
+      originTitle: "CEFRの由来・公式基準サイトと日本の日本語教育",
+      originSubtitle: "CEFRは「行動中心アプローチ」と「複言語主義」に基づく共通枠組みです。欧州評議会CEFRおよび日本発のCEFR-J・JFスタンダード公式サイトも下記から直接参照できます。",
       stepsTag: "PART 02 · STEP-BY-STEP GUIDE",
       stepsTitle: "4つのステップで理解するCEFRの基本構造",
       stepsSubtitle: "順番にステップを読み進め、評価の枠組みを理解してから総合実測テストに進みましょう。",
@@ -274,9 +307,9 @@
       levelsTitle: "CEFR A1–C2 日本語Can-Do指標とJLPT参考対照",
       levelsSubtitle: "各レベルをクリックすると、具体的な日本語Can-Do記述およびJLPTとの参考目安を確認できます。",
       jlptDisclaimer: "※ 研究上の留意点：JLPTは主に受容能力を測定するのに対し、CEFRは産出・やり取り・仲介を含むため、対応関係は参考目安です。",
-      assessTag: "PART 04 · AUTH, GEMINI & CEFR ASSESSMENT",
-      assessTitle: "学習者ログイン（学校Gmail / ローカル）＆筆記＋口頭Can-Do実測",
-      assessSubtitle: "Google学校アカウントとGemini API連携（口頭Can-Do採点・動的出題）に対応し、オフラインのローカルアカウントでも受験可能です。",
+      assessTag: "PART 04 · STUDENT AUTH & CEFR ASSESSMENT",
+      assessTitle: "銘伝大学学生ログイン＆日本語筆記＋口頭Can-Do実測",
+      assessSubtitle: "銘伝大学 @me.mcu.edu.tw または @mail.mcu.edu.tw アカウントでGoogle／Emailログインしてください。筆記は検証済み60問コアバンクと教員承認問題からシャッフル出題し、口頭はAIがCEFR Can-Do 4観点で採点・自動保存します。",
       tabGoogle: "Google / Gemini連携",
       tabLogin: "ローカルログイン",
       tabRegister: "ローカル新規登録",
@@ -308,7 +341,7 @@
       btnExportCsv: "記録をCSV出力",
       btnLogout: "ログアウト",
       quizIntroTitle: "日本語 CEFR 総合診断テスト（シャッフル筆記＋口頭Can-Do）",
-      quizIntroDesc: "本診断は(1) 毎回シャッフル抽出される筆記テスト（Gemini動的生成も選択可）と、(2) マイク録音・音声文字起こし対応の日本語口頭Can-Do評価の2部構成で、細分化レベル報告書を生成します。",
+      quizIntroDesc: "本診断は(1) 検証済み60問コアバンクと教員承認クラウド問題から毎回シャッフル出題される筆記テストと、(2) マイク録音・音声文字起こし対応の日本語口頭Can-Do AI評価の2部構成で、細分化レベル報告書を自動保存します。",
       optIncludeSpeaking: "日本語口頭（スピーキング）Can-Do評価を含める（推奨）",
       optUseGeminiQuestions: "Gemini AIによる新規シャッフル出題を試行する（APIキー必須）",
       specCountVal: "18問（乱序）",
@@ -326,7 +359,7 @@
       speakingTaskLabel: "口頭課題（難易度を変更可能）",
       btnStartRecord: "録音＆日本語音声認識を開始",
       btnStopRecord: "録音停止",
-      labelTranscript: "音声文字起こしテキスト（手動修正・直接入力も可能）",
+      labelTranscript: "日本語スピーキング音声文字起こし（手動編集不可・音声認識のみ対応）",
       rubricPreviewTitle: "口頭評価基準（CEFR / JF Can-Do 4観点・20点満点）",
       rubricDim1: "課題遂行 (Task)",
       rubricDim1Desc: "課題とCan-Do目標を十分に達成しているか",
@@ -351,7 +384,7 @@
       breakdownTitle: "A1–C2 レベル別正答率分析（筆記受容能力）",
       speakingResultTitle: "日本語口頭 Can-Do 4観点採点結果",
       reviewTitle: "問題別の解答振り返りと解説",
-      historyTitle: "個人の受験履歴（ローカル＋Firebase クラウド二重保存）",
+      historyTitle: "個人の受験履歴",
       btnClearHistory: "自分の履歴を削除",
       thDate: "受験日時",
       thLevel: "判定細分級",
@@ -385,7 +418,10 @@
       tSetPin: "新しい教員パスワード（空欄で変更なし）",
       tSetWeight: "総合判定の「筆記：口頭」重み配分",
       btnSaveSettings: "設定を保存",
-      footerText: "日本語CEFR公式診断＆教育研究プラットフォーム（Prototype v2.0）｜HTML5 + CSS3 + Vanilla JS",
+      studioTag: "PART 05 · JAPANESE CREATIVE & WRITING STUDIO",
+      studioTitle: "日本語表現演習：短歌・俳句ゲーム＆段階式作文・ビジネス文書",
+      studioSubtitle: "AIが毎回新しいお題を生成し、添削・採点を行います。短歌（5・7・5・7・7）や俳句（5・7・5）から、モデル例文を学んでAIアレンジ課題に挑戦する段階式ライティング（日常短文〜正式ビジネス書簡）まで対応し、提出結果は自動でクラウド保存されます。",
+      footerText: "日本語CEFR公式診断＆教育研究プラットフォーム｜銘伝大学 日本語教育研究システム｜クラウド自動保存＆AI口頭Can-Do評価対応",
       footerRef: "参照文献：Council of Europe CEFR (2001 / 2020 Companion Volume)、国際交流基金 JF日本語教育スタンダード、文化庁「日本語教育の参照枠」。",
       errEmpty: "すべての必須項目を入力してください。",
       errUserExists: "このアカウントIDは既に登録されています。",
@@ -895,8 +931,11 @@
       fb.auth.onAuthStateChanged(async (user) => {
         if (!user) {
           fb.currentUid = null;
-          state.currentUser = null;
-          localStorage.removeItem(STORAGE_KEYS.SESSION);
+          // 保留訪客測試與管理員本機會話，不被 Firebase 未登入狀態清掉
+          if (state.currentUser !== GUEST_KEY && state.currentUser !== ADMIN_KEY) {
+            state.currentUser = null;
+            localStorage.removeItem(STORAGE_KEYS.SESSION);
+          }
           renderAuthOrDashboard();
           return;
         }
@@ -934,21 +973,54 @@
         }
         state.currentUser = key;
         localStorage.setItem(STORAGE_KEYS.SESSION, key);
-        // 從 Firestore 同步該學生歷史紀錄
+        // 背景自動雙向同步：自動上傳本地未同步紀錄，並拉取雲端紀錄合併（學生無須手動按按鈕）
         try {
-          const snap = await fb.db.collection("assessments").where("uid", "==", user.uid).get();
-          const cloudHist = [];
-          snap.forEach((doc) => cloudHist.push(doc.data()));
-          if (cloudHist.length) {
-            cloudHist.sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-            const latestUsers = loadUsers();
-            if (latestUsers[key]) {
-              latestUsers[key].history = cloudHist;
-              saveUsers(latestUsers);
+          const curLocal = (loadUsers()[key]?.history) || [];
+          for (const h of curLocal) {
+            if (h.reportId && !h.syncedToCloud) {
+              await syncAssessmentToFirestore(loadUsers()[key], h);
             }
           }
+          const snap = await fb.db.collection("assessments").where("uid", "==", user.uid).get();
+          const byId = new Map();
+          ((loadUsers()[key]?.history) || []).forEach((h) => { if (h.reportId) byId.set(h.reportId, h); });
+          snap.forEach((doc) => {
+            const d = doc.data();
+            if (d.reportId) byId.set(d.reportId, { ...d, syncedToCloud: true });
+          });
+          const merged = Array.from(byId.values()).sort((a, b) =>
+            String(b.createdAt || b.dateStr || "").localeCompare(String(a.createdAt || a.dateStr || ""))
+          );
+          const latestUsers = loadUsers();
+          if (latestUsers[key]) {
+            latestUsers[key].history = merged;
+            saveUsers(latestUsers);
+          }
+
+          // 同步創作與寫作演習紀錄 (writing_submissions)
+          const localCreative = (loadUsers()[key]?.creativeHistory) || [];
+          for (const item of localCreative) {
+            if (item.submissionId && !item.syncedToCloud) {
+              await syncCreativeToFirestore(loadUsers()[key], item);
+            }
+          }
+          const wSnap = await fb.db.collection("writing_submissions").where("uid", "==", user.uid).get();
+          const wMap = new Map();
+          ((loadUsers()[key]?.creativeHistory) || []).forEach((c) => { if (c.submissionId) wMap.set(c.submissionId, c); });
+          wSnap.forEach((doc) => {
+            const d = doc.data();
+            if (d.submissionId) wMap.set(d.submissionId, { ...d, syncedToCloud: true });
+          });
+          const mergedCreative = Array.from(wMap.values()).sort((a, b) =>
+            String(b.createdAt || b.dateStr || "").localeCompare(String(a.createdAt || a.dateStr || ""))
+          );
+          const latestUsers2 = loadUsers();
+          if (latestUsers2[key]) {
+            latestUsers2[key].creativeHistory = mergedCreative;
+            saveUsers(latestUsers2);
+          }
         } catch (err) {
-          console.warn("Firestore read user history failed:", err);
+          console.warn("Auto background sync skipped:", err);
         }
         renderAuthOrDashboard();
       });
@@ -1003,6 +1075,7 @@
   }
 
   async function syncAssessmentToFirestore(userRecord, recObj) {
+    if (isGuestUser()) return false;
     if (!fb.enabled || !fb.db || !fb.currentUid) return false;
     try {
       const payload = {
@@ -1030,6 +1103,37 @@
       return true;
     } catch (err) {
       console.warn("Firestore assessment save error:", err);
+      return false;
+    }
+  }
+
+  async function syncCreativeToFirestore(userRecord, itemObj) {
+    if (isGuestUser()) return false;
+    if (!fb.enabled || !fb.db || !fb.currentUid) return false;
+    try {
+      const payload = {
+        ...itemObj,
+        syncedToCloud: true,
+        uid: fb.currentUid,
+        email: userRecord.username,
+        displayName: userRecord.displayName,
+        authType: userRecord.authType || "Firebase",
+        createdAt: itemObj.createdAt || new Date().toISOString()
+      };
+      await fb.db.collection("writing_submissions").doc(itemObj.submissionId).set(payload, { merge: true });
+      const users = loadUsers();
+      const key = String(userRecord.username || "").toLowerCase();
+      if (users[key] && Array.isArray(users[key].creativeHistory)) {
+        const idx = users[key].creativeHistory.findIndex((c) => c.submissionId === itemObj.submissionId);
+        if (idx !== -1) {
+          users[key].creativeHistory[idx].syncedToCloud = true;
+          saveUsers(users);
+          renderCreativeHistoryTable(users[key].creativeHistory);
+        }
+      }
+      return true;
+    } catch (err) {
+      console.warn("Firestore writing submission save error:", err);
       return false;
     }
   }
@@ -1458,11 +1562,15 @@
   }
 
   function isCurrentUserAllowedForAI() {
+    if (isGuestUser()) return false;
     const email = (fb.auth?.currentUser?.email || state.currentUser || "").toLowerCase();
     return isAllowedMCUEmail(email);
   }
 
   async function callBackendAPI(path, payload) {
+    if (isGuestUser()) {
+      throw new Error("訪客帳號僅供離線體驗，禁止呼叫後端 AI API。");
+    }
     const headers = { "Content-Type": "application/json" };
     if (fb.auth && fb.auth.currentUser) {
       const idToken = await fb.auth.currentUser.getIdToken();
@@ -1590,7 +1698,7 @@
       };
       recorder.start();
     } catch {
-      supportNote.textContent = "（未能開啟麥克風，仍可直接於下方文字框輸入日語口說內容）";
+      supportNote.textContent = "（無法開啟麥克風：請於瀏覽器允許麥克風權限後重新錄音；本測驗僅支援語音轉文字）";
     }
 
     // 2. Web Speech API 即時日語轉寫
@@ -1611,17 +1719,17 @@
         transcriptEl.value = finalBuf + interim;
       };
       rec.onerror = () => {
-        supportNote.textContent = "（語音辨識暫停，您可繼續錄音或手動補充文字）";
+        supportNote.textContent = "（語音辨識暫停，請重新點擊「開始錄音」或點「清除重錄」再說一次）";
       };
       try {
         rec.start();
         state.speaking.recognition = rec;
-        supportNote.textContent = "正在即時辨識日語 (ja-JP)…";
+        supportNote.textContent = "正在即時辨識日語 (ja-JP)… 請直接開口作答";
       } catch {
         // ignore double-start
       }
     } else {
-      supportNote.textContent = "（此瀏覽器不支援即時語音轉寫，建議使用 Chrome 或手動輸入文字）";
+      supportNote.textContent = "（此瀏覽器不支援 Web Speech API 即時語音轉文字，請改用 Chrome / Edge / Safari 最新版進行口說實測）";
     }
   }
 
@@ -1665,8 +1773,8 @@
       estimatedLevel: mapScore20ToCEFR(total),
       transcript: text,
       feedback: state.lang === "ja"
-        ? `ローカルCan-Do分析（発話長 ${len} 文字／接続表現 ${connectors} 回／丁寧表現 ${politeMarks} 回）。Gemini APIキーを設定すると、より精緻な意味・文法・配慮表現のフィードバックが得られます。`
-        : `本地 Can-Do 啟發式分析（轉寫 ${len} 字／邏輯接續 ${connectors} 次／禮貌敬體標記 ${politeMarks} 次）。若設定 Gemini API Key，將改由 AI 進行更精細的語意、文法與配慮表現評分。`
+        ? `ローカルCan-Do分析（発話長 ${len} 文字／接続表現 ${connectors} 回／丁寧表現 ${politeMarks} 回）。AI評価サーバーへ接続できる環境では、意味・文法・配慮表現の詳細フィードバックが自動生成されます。`
+        : `本地 Can-Do 啟發式分析（轉寫 ${len} 字／邏輯接續 ${connectors} 次／禮貌敬體標記 ${politeMarks} 次）。於連線 AI 口說評分伺服器時，將自動提供更精細的語意、文法與配慮表現講評。`
     };
   }
 
@@ -1930,6 +2038,10 @@
     if (!state.currentUser) {
       authView.hidden = false;
       dashboardView.hidden = true;
+      const sGate = document.getElementById("studioLoginGate");
+      const sWork = document.getElementById("studioWorkspace");
+      if (sGate) sGate.hidden = false;
+      if (sWork) sWork.hidden = true;
       headerUserBtn.textContent = t("headerLoginBtn");
       headerUserBtn.classList.remove("logged-in");
       return;
@@ -1945,6 +2057,10 @@
 
     authView.hidden = true;
     dashboardView.hidden = false;
+    const sGate = document.getElementById("studioLoginGate");
+    const sWork = document.getElementById("studioWorkspace");
+    if (sGate) sGate.hidden = true;
+    if (sWork) sWork.hidden = false;
 
     const latest = user.history && user.history.length > 0 ? user.history[0].subLevel || user.history[0].level : t("notTestedYet");
     headerUserBtn.textContent = `${user.displayName} (${latest})`;
@@ -1952,14 +2068,18 @@
 
     document.getElementById("studentAvatar").textContent = user.displayName.charAt(0).toUpperCase();
     document.getElementById("studentNameHeading").textContent = user.displayName;
-    document.getElementById("studentSubMeta").textContent = `${t("accountLabel")}：${user.username}（${user.authType || "本地帳號"}） ｜ ${t("latestLevelLabel")}：${latest}`;
+    document.getElementById("studentSubMeta").textContent = `${t("accountLabel")}：${user.username}（${user.authType || "學校帳號"}） ｜ ${t("latestLevelLabel")}：${latest}`;
 
     const dashPill = document.getElementById("dashGeminiPill");
     if (dashPill && dashPill.textContent.startsWith("Gemini:")) {
       dashPill.textContent = "AI: Gemma 4 (MCU 專屬)";
     }
+    const adminBtn = document.getElementById("adminPortalQuickBtn");
+    if (adminBtn) adminBtn.hidden = !isAdminUser();
 
     renderHistoryTable(user.history || []);
+    updateWritingDifficultyBadges(user.creativeHistory || []);
+    renderCreativeHistoryTable(user.creativeHistory || []);
   }
 
   function renderHistoryTable(history) {
@@ -2524,7 +2644,7 @@
       }
     });
 
-    // Firebase Email 登入
+    // Firebase Email 登入（亦支援 admin 管理員帳號自動進入教師控制介面）
     loginForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       const errEl = document.getElementById("loginError");
@@ -2533,12 +2653,78 @@
       const password = document.getElementById("loginPassword").value;
       if (infoEl) infoEl.hidden = true;
 
+      if (!email || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
+
+      // 1. 檢查是否為管理員帳號 (admin 或 admin@me.mcu.edu.tw)
+      const lowerId = email.toLowerCase();
+      if (lowerId === "admin" || lowerId === "admin@me.mcu.edu.tw") {
+        showLoading("驗證管理員身分中", "正在核對權限並準備開啟教師控制介面…", 45);
+        try {
+          let cloudPinHash = "";
+          if (fb.enabled && fb.db) {
+            try {
+              const doc = await fb.db.collection("settings").doc("global").get();
+              if (doc.exists) cloudPinHash = doc.data()?.teacherPinHash || "";
+            } catch { /* ignore */ }
+          }
+          const localSettings = loadSettings();
+          const validPin =
+            password === ADMIN_DEFAULT_PASS ||
+            password === (localSettings.teacherPin || "teacher2026") ||
+            (localSettings.teacherPinHash && hashAdminPin(password) === localSettings.teacherPinHash) ||
+            (cloudPinHash && hashAdminPin(password) === cloudPinHash);
+
+          if (!validPin) {
+            errEl.textContent = "管理員密碼錯誤（預設密碼：admin2026 或教師後台密碼）。";
+            errEl.hidden = false;
+            return;
+          }
+
+          const users = loadUsers();
+          if (!users[ADMIN_KEY]) {
+            users[ADMIN_KEY] = {
+              username: ADMIN_KEY,
+              displayName: "系統管理員 (Admin)",
+              authType: "管理員帳號",
+              background: "over5",
+              createdAt: new Date().toISOString(),
+              history: [],
+              creativeHistory: []
+            };
+            saveUsers(users);
+          }
+          state.currentUser = ADMIN_KEY;
+          localStorage.setItem(STORAGE_KEYS.SESSION, ADMIN_KEY);
+          sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+          localStorage.setItem("jp_cefr_admin_session", "1");
+          errEl.hidden = true;
+          updateLoading("管理員驗證通過，正在自動進入控制介面…", 100);
+          await sleep(220);
+          window.location.href = "teacher.html";
+          return;
+        } finally {
+          hideLoading();
+        }
+      }
+
+      // 2. 檢查是否為指定測試訪客帳號 (guest@mcu.edu.tw / guest001，嚴格鎖定本地體驗，絕不消耗後端 AI Token)
+      if (lowerId === GUEST_KEY) {
+        if (password !== GUEST_PASS) {
+          errEl.textContent = "帳號或密碼錯誤，請再確認。";
+          errEl.hidden = false;
+          return;
+        }
+        errEl.hidden = true;
+        loginForm.reset();
+        loginAsGuest();
+        return;
+      }
+
       if (!fb.enabled || !fb.auth) {
         errEl.textContent = "Firebase 尚未初始化完成，請確認 firebase-config.js 與網路連線。";
         errEl.hidden = false;
         return;
       }
-      if (!email || !password) { errEl.textContent = t("errEmpty"); errEl.hidden = false; return; }
       if (!isAllowedMCUEmail(email)) {
         errEl.textContent = "僅限使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 信箱登入。";
         errEl.hidden = false;
@@ -2560,6 +2746,30 @@
       }
     });
 
+    // 訪客體驗登入（僅限透過 guest@mcu.edu.tw 驗證進入；全程離線範例與本地評估，0 Token 消耗、不寫入正式班級雲端）
+    function loginAsGuest(scrollTargetId = "") {
+      const users = loadUsers();
+      if (!users[GUEST_KEY]) {
+        users[GUEST_KEY] = {
+          username: GUEST_KEY,
+          displayName: "訪客測試帳號 (Guest)",
+          authType: "訪客測試模式（無 AI 額度消耗）",
+          background: "1to3",
+          createdAt: new Date().toISOString(),
+          history: [],
+          creativeHistory: []
+        };
+        saveUsers(users);
+      }
+      state.currentUser = GUEST_KEY;
+      localStorage.setItem(STORAGE_KEYS.SESSION, GUEST_KEY);
+      resetQuizPanelsToIntro();
+      renderAuthOrDashboard();
+      if (scrollTargetId) {
+        document.getElementById(scrollTargetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
     // 登出 & CSV
     document.getElementById("logoutBtn").addEventListener("click", async () => {
       if (fb.enabled && fb.auth) {
@@ -2568,6 +2778,8 @@
       state.currentUser = null;
       fb.currentUid = null;
       localStorage.removeItem(STORAGE_KEYS.SESSION);
+      sessionStorage.removeItem("jp_cefr_admin_autounlock");
+      localStorage.removeItem("jp_cefr_admin_session");
       renderAuthOrDashboard();
     });
     document.getElementById("exportCsvAuthBtn").addEventListener("click", exportAllRecordsToCSV);
@@ -2637,22 +2849,44 @@
       }
     });
 
-    // 口說控制
+    // 口說控制（嚴格語音轉文字，禁止手動鍵入或貼上）
     document.getElementById("speakingTaskSelect").addEventListener("change", renderSelectedSpeakingTask);
     document.getElementById("startRecordBtn").addEventListener("click", startSpeakingRecording);
     document.getElementById("stopRecordBtn").addEventListener("click", stopSpeakingRecording);
+    const clearSpeakBtn = document.getElementById("clearSpeakingTranscriptBtn");
+    if (clearSpeakBtn) {
+      clearSpeakBtn.addEventListener("click", () => {
+        if (state.speaking.isRecording) stopSpeakingRecording();
+        document.getElementById("speakingTranscript").value = "";
+        document.getElementById("speakingAudioPreview").hidden = true;
+        document.getElementById("recordingTimer").textContent = "00:00";
+        document.getElementById("speechSupportNote").textContent = "已清除錄音與轉寫內容，請重新點擊「開始錄音並即時轉寫日語」。";
+      });
+    }
+    const speakingTextarea = document.getElementById("speakingTranscript");
+    if (speakingTextarea) {
+      speakingTextarea.readOnly = true;
+      ["paste", "drop", "cut", "beforeinput"].forEach((evt) => {
+        speakingTextarea.addEventListener(evt, (e) => e.preventDefault());
+      });
+      speakingTextarea.addEventListener("keydown", (e) => {
+        const allowed = ["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"];
+        if (!allowed.includes(e.key)) e.preventDefault();
+      });
+    }
     document.getElementById("skipSpeakingBtn").addEventListener("click", () => finalizeAndSaveResult(null));
     document.getElementById("evaluateSpeakingBtn").addEventListener("click", async () => {
       const transcript = document.getElementById("speakingTranscript").value.trim();
       if (!transcript) {
-        alert("請先錄音轉寫或手動輸入日語口說內容（若暫時不測口說，可點擊「略過口說」）。");
+        alert("請先點擊「開始錄音並即時轉寫日語」以語音作答（本欄位禁止手動編輯；若暫時不測口說，可點擊「略過口說」）。");
         return;
       }
       if (state.speaking.isRecording) stopSpeakingRecording();
       const statusEl = document.getElementById("speakingEvalStatus");
       const evalBtn = document.getElementById("evaluateSpeakingBtn");
-      const cfg = getGeminiConfig();
-      const aiLabel = cfg.apiKey ? (cfg.provider === "mercury" ? "Mercury AI" : "Gemini AI") : "本地 Can-Do 評估器";
+      const aiLabel = isCurrentUserAllowedForAI()
+        ? (state.lang === "ja" ? "AI 口頭 Can-Do 採点エンジン" : "AI 口說 Can-Do 評分引擎")
+        : (state.lang === "ja" ? "ローカル Can-Do 評価器" : "本地 Can-Do 評估器");
       statusEl.hidden = false;
       statusEl.textContent = `正在呼叫 ${aiLabel} 依 Can-Do 量表評分日語口說…`;
       evalBtn.disabled = true;
@@ -2764,11 +2998,647 @@
       if (cfg.apiKey) updateGeminiStatusUI("online", `已載入 ${cfg.provider === "mercury" ? "Mercury" : "Gemini"} API Key（模型：${cfg.model}），可點擊「測試連線」確認。`);
     }
 
+    bindCreativeStudioEvents();
     bindEvents();
     applyLanguage(state.lang);
     initFirebase();
     initGoogleSignInButton();
     checkBackendHealth();
+  }
+
+  /* ------------------------------------------------------------------------
+     12. 日語小遊戲（短歌・俳句）＆ 段階式日語／商業書信寫作演習
+     ------------------------------------------------------------------------ */
+  const STUDIO_DIFF_LABELS = {
+    1: "Lv.1 入門・日常短文（A1–A2）",
+    2: "Lv.2 初中級・生活與校園書信（A2–B1）",
+    3: "Lv.3 中級・意見與論理短文（B1–B2）",
+    4: "Lv.4 中高級・商務基礎メール（B2）",
+    5: "Lv.5 高級・正式商業書信／致歉與交涉（C1–C2）"
+  };
+
+  const studioState = {
+    mode: "writing", // writing | tanka | haiku
+    difficulty: 1,
+    currentPrompt: null,
+    recentTopics: []
+  };
+
+  function getStudioModeLabel(mode) {
+    if (mode === "tanka") return "短歌創作 (5-7-5-7-7)";
+    if (mode === "haiku") return "俳句創作 (5-7-5)";
+    return "段階式日語寫作";
+  }
+
+  function updateStudioHeaderUI() {
+    const mode = studioState.mode;
+    const diffBar = document.getElementById("writingDifficultyBar");
+    const badge = document.getElementById("studioModeBadge");
+    const headline = document.getElementById("studioHeadline");
+    const subhint = document.getElementById("studioSubhint");
+    const genBtn = document.getElementById("generateCreativePromptBtn");
+    if (!badge) return;
+
+    if (diffBar) diffBar.hidden = mode !== "writing";
+    if (mode === "writing") {
+      badge.textContent = STUDIO_DIFF_LABELS[studioState.difficulty];
+      headline.textContent = "先閱讀 AI 標準範例，再挑戰 AI 改編新情境寫作";
+      subhint.textContent = "每次點擊都會即時生成全新的日語範例與改編題目，由入門短文逐步進階到正式商業書信。";
+      genBtn.textContent = "AI 生成範例與改編新題目";
+    } else if (mode === "tanka") {
+      badge.textContent = "短歌創作小遊戲 · 5・7・5・7・7（31音）";
+      headline.textContent = "挑戰現代短歌創作：由 AI 隨機出題並評析音律與餘韻";
+      subhint.textContent = "每次點擊皆產生全新季節意象與情景引導，寫完後自動評分並上傳雲端。";
+      genBtn.textContent = "AI 生成全新短歌題目";
+    } else {
+      badge.textContent = "俳句與季語小遊戲 · 5・7・5（17音）";
+      headline.textContent = "挑戰日語俳句創作：由 AI 指定季語並評析 5-7-5 意境";
+      subhint.textContent = "每次點擊皆切換不同季節與季語，體驗日語最精煉的十七音表現力。";
+      genBtn.textContent = "AI 生成全新俳句題目";
+    }
+  }
+
+  function updateCreativeCharCount() {
+    const input = document.getElementById("creativeInput");
+    const counter = document.getElementById("creativeCharCount");
+    if (!input || !counter) return;
+    const raw = input.value.replace(/\s+/g, "");
+    if (studioState.mode === "tanka") {
+      counter.textContent = `目前 ${raw.length} 字（短歌目安：5・7・5・7・7 共 31 音）`;
+    } else if (studioState.mode === "haiku") {
+      counter.textContent = `目前 ${raw.length} 字（俳句目安：5・7・5 共 17 音）`;
+    } else {
+      const rec = studioState.currentPrompt?.recommendedChars || "80〜260字";
+      counter.textContent = `目前 ${raw.length} 字（建議字數：${rec}）`;
+    }
+  }
+
+  function updateWritingDifficultyBadges(creativeHistory) {
+    const doneDiffs = new Set(
+      (creativeHistory || []).filter((x) => x.mode === "writing").map((x) => Number(x.difficulty))
+    );
+    document.querySelectorAll(".diff-step").forEach((btn) => {
+      const d = Number(btn.dataset.diff);
+      const lvEl = btn.querySelector(".diff-lv");
+      if (lvEl) lvEl.textContent = doneDiffs.has(d) ? `Lv.${d} ✔` : `Lv.${d}`;
+      btn.classList.toggle("completed", doneDiffs.has(d));
+    });
+  }
+
+  // 訪客／離線體驗用內建多題庫（每次輪替不同題目，無須登入即可完整體驗短歌、俳句與 Lv.1–Lv.5 範例改編寫作）
+  const GUEST_CREATIVE_POOL = {
+    tanka: [
+      {
+        titleJa: "冬の夕暮れと白い息", titleZh: "冬日黃昏與白色吐息",
+        themeJa: "寒い夕方、帰り道でふと吐いた息が白く消えていく瞬間を詠んでみましょう。",
+        themeZh: "描寫寒冬傍晚走在回家路上，看見白色呼氣緩緩消散於空氣中的心情。",
+        seasonWord: "白い息・冬の夕暮れ",
+        sampleTanka: "白い息 そっと溶けゆく 夕暮れに 言い出せぬまま 駅へ急ぎぬ",
+        sampleNoteZh: "5(しろいいき)・7(そっととけゆく)・5(ゆうぐれに)・7(いいだせぬまま)・7(えきへいそぎぬ)，以白氣對比說不出口的話。",
+        tipsZh: ["以 5・7・5・7・7（共 31 拍）為目標，句與句之間可用空白區隔。", "加入一個具體畫面（如圍巾、路燈、站牌）能讓情緒更立體。"]
+      },
+      {
+        titleJa: "放課後の図書館と雨音", titleZh: "放學後的圖書館與雨聲",
+        themeJa: "静かな図書館の窓辺で、外の雨音を聞きながらページをめくる時間を詠みましょう。",
+        themeZh: "捕捉在安靜圖書館窗邊聽著雨聲、獨自翻閱書頁時的微光與思緒。",
+        seasonWord: "雨音・窓辺の灯り",
+        sampleTanka: "雨音を 遠く聴きつつ ページ繰る まだ見ぬ季節 そっと探して",
+        sampleNoteZh: "5(あまおとを)・7(とおくききつつ)・5(ぺーじくる)・7(まだみぬきせつ)・7(そっとさがして)，動靜對比柔和。",
+        tipsZh: ["試著用聽覺（雨音）或觸覺（紙頁微涼）開場。", "下句（7・7）收束在內心的感受或餘韻。"]
+      },
+      {
+        titleJa: "ホームの風と帰り道", titleZh: "月台上的晚風與歸途",
+        themeJa: "電車を待つホームで吹く風と、過ぎ去った一日を思い返すひとときを詠みましょう。",
+        themeZh: "描寫在車站月台等車時吹過的晚風，回望這一天留下的小小回憶。",
+        seasonWord: "夜風・終電の灯",
+        sampleTanka: "冷たき風 ホームを過ぎて 君の影 思い出ばかり 胸に残りぬ",
+        sampleNoteZh: "運用「ホーム」「君の影」營造日系視覺小說般的日常惆悵感。",
+        tipsZh: ["可用現代日語直接創作，不必強求古典文法。", "結尾留一點空白（餘韻），不必把情緒說滿。"]
+      }
+    ],
+    haiku: [
+      {
+        titleJa: "初雪の朝", titleZh: "初雪之晨",
+        kigo: "初雪〔はつゆき・冬〕", kigoMeaningZh: "今年冬天落下的第一場雪，象徵清新與靜謐的冬季開端。",
+        sceneJa: "朝カーテンを開けたら、窓の外にうっすらと初雪が積もっていました。",
+        themeZh: "請將「初雪」融入 5・7・5 十七音之中，描寫清晨推開窗簾看見雪景的那一瞬間。",
+        sampleHaiku: "初雪や 静かな窓に 息白し",
+        sampleNoteZh: "5(はつゆきや)・7(しずかなまどに)・5(いきしろし)，運用切字「や」凝縮視覺與寒意。",
+        tipsZh: ["善用切字「や」「かな」「けり」幫助聚焦畫面。", "17 音篇幅短小，只抓一個最鮮明的瞬間即可。"]
+      },
+      {
+        titleJa: "夏夜の風鈴", titleZh: "夏夜風鈴",
+        kigo: "風鈴〔ふうりん・夏〕", kigoMeaningZh: "夏季聽覺代表季語，清脆鈴聲帶來陣陣涼意。",
+        sceneJa: "蒸し暑い夜、ベランダの風鈴がかすかな風に揺れてチリンと鳴りました。",
+        themeZh: "請融入季語「風鈴」，描繪悶熱夏夜裡微風吹過、鈴聲響起的清爽瞬間。",
+        sampleHaiku: "風鈴の ひと声揺れて 夜風かな",
+        sampleNoteZh: "5(ふうりんの)・7(ひとこえゆれて)・5(よかぜかな)，以聲響帶出涼風。",
+        tipsZh: ["避免放入兩個不同季節的季語（忌季重なり）。", "試著用顏色或聲音取代抽象形容詞「涼しい」。"]
+      },
+      {
+        titleJa: "金木犀の帰り道", titleZh: "桂花飄香的歸途",
+        kigo: "金木犀〔きんもくせい・秋〕", kigoMeaningZh: "深秋綻放的橘色小花，以濃郁甜香喚起季節記憶。",
+        sceneJa: "夕暮れの坂道で、どこからともなく金木犀の甘い香りが漂ってきました。",
+        themeZh: "請以「金木犀」為季語，描寫黃昏步行時忽聞花香的秋日情懷。",
+        sampleHaiku: "夕暮れや 金木犀の 香をたどる",
+        sampleNoteZh: "5(ゆうぐれや)・7(きんもくせいの)・5(かをたどる)，簡潔優雅。",
+        tipsZh: ["「金木犀」本身有 6 拍（きんもくせい），通常放在中七搭配「の／や」。"]
+      }
+    ],
+    writing: {
+      1: [
+        {
+          levelLabel: "Lv.1 入門・日常短文（A1–A2）", cefrRange: "A1–A2", recommendedChars: "80〜120字",
+          titleJa: "私の週末の過ごし方", titleZh: "我的週末生活",
+          exampleScenarioJa: "日本語のクラスで「週末の過ごし方」について短い自己紹介文を書く場面。",
+          exampleScenarioZh: "在日語課上撰寫一篇介紹「週末都在做什麼」的簡短丁寧體短文。",
+          modelExampleJa: "私は週末によく図書館へ行きます。静かな場所で日本語を勉強するのが好きだからです。昼ごはんのあとで、友達と近くのカフェでコーヒーを飲みながら、いろいろな話をします。とても楽しい時間です。",
+          keyExpressions: [
+            { expr: "〜のが好きだからです", noteZh: "說明自己喜歡做某件事的理由（普通形＋の＋が好き）。" },
+            { expr: "〜のあとで", noteZh: "表達動作先後順序「在……之後」。" },
+            { expr: "〜ながら", noteZh: "表示同時進行兩個動作「一邊……一邊……」。" }
+          ],
+          arrangedScenarioJa: "【アレンジ課題】あなたは「平日の放課後（または仕事の後）の過ごし方」について、日本語で80〜120字程度の短い紹介文を書いてください。好きな場所・一緒に過ごす人（または一人の楽しみ）・感想を必ず入れてください。",
+          arrangedScenarioZh: "【AI 改編新題】請改寫為介紹「平日放學後（或下班後）的度過方式」，必須包含：常去的地點、做什麼活動、以及簡短感想。",
+          requirementsZh: ["統一使用です・ます體（基本丁寧體）。", "至少運用 1 個理由表現（〜からです／〜ので）或順序表現。", "建議字數 80〜120 字。"]
+        }
+      ],
+      2: [
+        {
+          levelLabel: "Lv.2 初中級・生活與校園書信（A2–B1）", cefrRange: "A2–B1", recommendedChars: "120〜180字",
+          titleJa: "先生への欠席連絡メール", titleZh: "寫給老師的請假信",
+          exampleScenarioJa: "体調不良のため、明日のゼミを欠席することを指導教員に伝えるメール。",
+          exampleScenarioZh: "因身體不適，向指導教授請假明天研討課的禮貌電郵範例。",
+          modelExampleJa: "件名：明日のゼミ欠席のご連絡（氏名）\n\n佐藤先生\n\nお世話になっております。3年の林です。\n昨日の夜から熱があり、明日のゼミを欠席させていただきたいと存じます。ご迷惑をおかけして大変申し訳ございません。\nなお、今週の課題は本日中にメールで提出いたします。\nよろしくお願いいたします。",
+          keyExpressions: [
+            { expr: "〜させていただきたいと存じます", noteZh: "委婉向師長請求許可「希望能容許我……」。" },
+            { expr: "ご迷惑をおかけして申し訳ございません", noteZh: "標準校園／職場致歉用語。" },
+            { expr: "なお、〜いたします", noteZh: "補充後續配套處理（如補交作業），展現負責任態度。" }
+          ],
+          arrangedScenarioJa: "【アレンジ課題】あなたは家族の用事（または就職面接）のため、来週水曜日の日本語授業に30分ほど遅刻する予定です。担当の山田先生へ、遅刻の連絡とお詫び、および配布資料の確認をお願いするメールを120〜180字程度で書いてください。",
+          arrangedScenarioZh: "【AI 改編新題】因家庭事務或面試，下週三日語課預計遲到約 30 分鐘。請寫一封禮貌電郵給山田老師說明遲到原因、致歉並詢問講義領取方式。",
+          requirementsZh: ["包含件名、稱呼、自我報上姓名、遲到原因與致歉。", "加上後續補救或詢問講義的句子。", "建議字數 120〜180 字。"]
+        }
+      ],
+      3: [
+        {
+          levelLabel: "Lv.3 中級・意見與論理短文（B1–B2）", cefrRange: "B1–B2", recommendedChars: "180〜260字",
+          titleJa: "語学学習とAIツールの活用", titleZh: "語言學習與 AI 工具的運用",
+          exampleScenarioJa: "外国語学習にAI翻訳やチャットツールを使うことについて自分の意見を述べる短文。",
+          exampleScenarioZh: "針對外語學習中是否應該活用 AI 工具，表達立場、理由與平衡觀點的論理短文。",
+          modelExampleJa: "近年、外国語学習にAIツールを活用する学生が増えている。私は、使い方を工夫すればAIは非常に有効な学習補助になると考える。なぜなら、時間や場所を問わず会話や作文の練習ができ、即座に誤りを修正してもらえるからである。一方で、AIに頼りすぎると自分で考える力が弱まる恐れもある。したがって、基礎文法を自ら学んだ上で、実践の相手としてAIを取り入れるのが望ましい。",
+          keyExpressions: [
+            { expr: "私は〜と考える。なぜなら〜からである。", noteZh: "清晰呈現「主張 → 理由」的論說文骨架。" },
+            { expr: "一方で、〜恐れもある。", noteZh: "提出反面顧慮，使論點更客觀有說服力。" },
+            { expr: "したがって、〜のが望ましい。", noteZh: "用「したがって」引出結論與建議。" }
+          ],
+          arrangedScenarioJa: "【アレンジ課題】「大学の授業は対面授業とオンライン授業のどちらが望ましいか」というテーマについて、あなたの立場・理由・反面（注意点）・結論の構成で180〜260字程度の意見文を書いてください。",
+          arrangedScenarioZh: "【AI 改編新題】請以「大學課程採實體授課或線上授課何者較佳」為題，依照「立場 → 理由 → 反面考量 → 結論」四段式架構撰寫意見短文。",
+          requirementsZh: ["文體必須前後統一（全部用だ・である體，或全部用です・ます體）。", "至少使用 2 個論理接續表現（なぜなら／一方で／したがって 等）。", "建議字數 180〜260 字。"]
+        }
+      ],
+      4: [
+        {
+          levelLabel: "Lv.4 中高級・商務基礎メール（B2）", cefrRange: "B2", recommendedChars: "180〜260字",
+          titleJa: "取引先へのオンライン打ち合わせ依頼", titleZh: "向合作企業預約線上會議",
+          exampleScenarioJa: "取引先の担当者へ、新企画についてオンライン打ち合わせの日程調整をお願いするメール。",
+          exampleScenarioZh: "寄給外部合作廠商窗口，邀請安排線上會議並提出三個候補時段的基礎商務電郵。",
+          modelExampleJa: "件名：新企画に関するお打ち合わせ日程のご相談\n\n株式会社明光商事\n企画部 鈴木様\n\nいつも大変お世話になっております。銘伝株式会社の陳でございます。\n先日は資料をお送りいただき、誠にありがとうございました。\nつきましては、今後の進め方について30分ほどオンラインでお打ち合わせのお時間を頂戴できますでしょうか。\n恐れ入りますが、下記候補日よりご都合のよろしい日時をお知らせいただけますと幸いです。\n・1月15日（木）14:00〜16:00\n・1月16日（金）10:00〜12:00\nお忙しいところ恐縮ですが、何卒よろしくお願い申し上げます。",
+          keyExpressions: [
+            { expr: "いつも大変お世話になっております。", noteZh: "日本社外商務郵件最標準的開場寒暄。" },
+            { expr: "恐れ入りますが、〜いただけますと幸いです。", noteZh: "緩衝語（クッション言葉）＋委婉請求，降低壓迫感。" },
+            { expr: "お忙しいところ恐縮ですが、何卒よろしくお願い申し上げます。", noteZh: "對對方撥冗的配慮與正式結尾。" }
+          ],
+          arrangedScenarioJa: "【アレンジ課題】あなたは銘伝株式会社の営業担当です。昨日オンライン商談を行った「株式会社青葉デザイン・高橋様」宛てに、お時間いただいたお礼と、商談で話題になったサービス紹介資料の送付案内、および来週のフォロー確認を伝えるビジネスメールを書いてください。",
+          arrangedScenarioZh: "【AI 改編新題】請扮演銘傳股份有限公司業務，寄一封商務感謝暨資料送付郵件給昨日線上洽談的「青葉設計・高橋先生」，表達感謝、說明附件資料內容，並禮貌告知下週追蹤。",
+          requirementsZh: ["須具備完整社外郵件格式（件名、公司與職稱敬稱、開場問候、正文、結尾）。", "正確區分尊敬語與謙讓語（例：お送りいたします／ご覧いただけますと幸いです）。", "建議字數 180〜260 字。"]
+        }
+      ],
+      5: [
+        {
+          levelLabel: "Lv.5 高級・正式商業書信／致歉與交涉（C1–C2）", cefrRange: "C1–C2", recommendedChars: "220〜320字",
+          titleJa: "納品遅延に対する正式なお詫びと対策報告", titleZh: "針對交貨延遲之正式商業致歉與對策書信",
+          exampleScenarioJa: "自社側の手配ミスにより納品が2日遅れることになった際、取引先へ送る正式なお詫びメール。",
+          exampleScenarioZh: "因我方作業疏失導致交期延後兩日，向重要客戶發送的正式致歉、新交期確認與再發防止對策書信。",
+          modelExampleJa: "件名：【お詫び】ご注文商品の納品遅延につきまして\n\n株式会社北辰堂\n購買部 部長 田中様\n\n拝啓　時下ますますご清栄のこととお慶び申し上げます。平素は格別のご高配を賜り、厚く御礼申し上げます。\nさて、1月10日納品予定でご注文賜りましたカタログ印刷物につきまして、弊社製造工程の確認不備により、納品が2日遅れる見込みとなりました。貴社の業務に多大なご迷惑をおかけいたしますこと、深くお詫び申し上げます。\n現在、最優先で手配を進めており、1月12日（月）午前中必着にて確実にお届けいたします。今後は検品体制の二重チェックを徹底し、再発防止に万全を期す所存でございます。\n略儀ながらメールにてお詫びとご報告を申し上げます。　敬具",
+          keyExpressions: [
+            { expr: "平素は格別のご高配を賜り、厚く御礼申し上げます。", noteZh: "C1–C2 級正式商業書簡致謝開頭。" },
+            { expr: "多大なご迷惑をおかけいたしますこと、深くお詫び申し上げます。", noteZh: "正式且具誠意的深層致歉表現。" },
+            { expr: "再発防止に万全を期す所存でございます。", noteZh: "「万全を期す＋所存でございます」展現企業擔當與決心。" }
+          ],
+          arrangedScenarioJa: "【アレンジ課題】あなたは銘伝株式会社のプロジェクト責任者です。取引先「株式会社白雪出版・編集部 編集長 渡辺様」から依頼された翻訳原稿につきまして、専門用語の最終校閲に想定以上の時間を要しており、締切を3日間延長していただきたい状況です。誠意あるお詫び、理由の簡潔な説明、新たな確実提出日、および品質保証への配慮を含めた正式な交渉・お詫び書簡を220〜320字で作成してください。",
+          arrangedScenarioZh: "【AI 改編新題】請扮演專案負責人，向「白雪出版・總編輯 渡邊先生」撰寫正式商業交涉暨致歉書信：因專業術語最終校對耗時超出預期，懇請將翻譯稿件交期延後 3 天，須包含誠懇致歉、新交期承諾與品質保證說明。",
+          requirementsZh: ["使用高度正式商務敬語與書簡禮儀（含適切頭語結語或嚴謹社外書信格式）。", "清楚交代「致歉 → 簡明原因 → 新交期承諾 → 品質保證／配慮」。", "建議字數 220〜320 字。"]
+        }
+      ]
+    }
+  };
+
+  let guestPromptCursor = 0;
+
+  function pickGuestCreativePrompt(mode, difficulty) {
+    guestPromptCursor += 1;
+    if (mode === "tanka" || mode === "haiku") {
+      const list = GUEST_CREATIVE_POOL[mode];
+      return { ...list[guestPromptCursor % list.length], mode, difficulty: 0, source: "訪客體驗題庫" };
+    }
+    const list = GUEST_CREATIVE_POOL.writing[difficulty] || GUEST_CREATIVE_POOL.writing[1];
+    return { ...list[guestPromptCursor % list.length], mode: "writing", difficulty, source: "訪客體驗題庫" };
+  }
+
+  function evaluateGuestCreativeLocally(p, submission) {
+    const clean = submission.replace(/\s+/g, "");
+    const len = clean.length;
+    const politeHits = (submission.match(/です|ます|ました|ません|ございます|いたします|存じます|申し上げます|恐れ入りますが|お世話になっております/g) || []).length;
+    const keigoHits = (submission.match(/ございます|いたします|存じます|申し上げます|賜り|頂戴|恐れ入りますが|何卒|恐縮/g) || []).length;
+    const connectorHits = (submission.match(/ため|ので|から|しかし|一方で|したがって|なお|つきましては|さて|なぜなら/g) || []).length;
+
+    let dims = [];
+    let total = 70;
+    let level = "B1";
+    let strengths = "";
+    let improvements = "";
+    let feedbackJa = "";
+    let corrected = submission;
+
+    if (p.mode === "tanka" || p.mode === "haiku") {
+      const target = p.mode === "tanka" ? 31 : 17;
+      const diff = Math.abs(len - target);
+      const rhythmScore = diff <= 3 ? 5 : diff <= 6 ? 4 : diff <= 10 ? 3 : 2;
+      const hasKigo = p.kigo ? clean.includes(String(p.kigo).split("〔")[0].trim()) : true;
+      const kigoScore = hasKigo ? 5 : 3;
+      const imgScore = len >= (p.mode === "tanka" ? 20 : 10) ? 4 : 3;
+      const natScore = /[\u3040-\u309f]/.test(clean) ? 4 : 2;
+      total = Math.min(96, Math.max(48, Math.round(((rhythmScore + kigoScore + imgScore + natScore) / 20) * 100)));
+      level = total >= 85 ? "B2" : total >= 72 ? "B1" : "A2";
+      dims = [
+        { nameZh: p.mode === "tanka" ? "音數與律動 (5-7-5-7-7)" : "音數與律動 (5-7-5)", score: rhythmScore, commentZh: `目前約 ${len} 字（參考音數 ${target} 音）。` },
+        { nameZh: p.mode === "tanka" ? "意象與餘韻" : "季語運用", score: kigoScore, commentZh: hasKigo ? "有呼應題目意象或季語。" : "建議更明確融入指定季語或季節畫面。" },
+        { nameZh: "語彙與助詞自然度", score: natScore, commentZh: "使用假名與漢字搭配自然。" },
+        { nameZh: "主題契合與創意", score: imgScore, commentZh: "已能圍繞本次情景展開創作。" }
+      ];
+      strengths = `作品字數為 ${len} 字，已具備${p.mode === "tanka" ? "短歌" : "俳句"}的基本節奏與日語情景表達。`;
+      improvements = `（訪客模式本地評估）建議核對每一句的假名拍數是否貼近 ${p.mode === "tanka" ? "5・7・5・7・7" : "5・7・5"}；若登入銘傳大學帳號並連線後端 AI，可獲得逐字助詞分析與專屬詩意潤飾。`;
+      feedbackJa = `季節の情景をとらえた素敵な試みです。拍数（${p.mode === "tanka" ? "5・7・5・7・7" : "5・7・5"}）を意識して声に出して読むと、さらにリズムが整います。`;
+      corrected = p.sampleTanka || p.sampleHaiku || submission;
+    } else {
+      const diffLv = Number(p.difficulty) || 1;
+      const lenTarget = diffLv >= 4 ? 160 : diffLv >= 3 ? 150 : 80;
+      const taskScore = len >= lenTarget ? 5 : len >= lenTarget * 0.6 ? 4 : len >= 40 ? 3 : 2;
+      const gramScore = /[\u3040-\u309f]/.test(clean) && /[。、]/.test(clean) ? 4 : 3;
+      const rangeScore = Math.min(5, 2 + Math.min(2, connectorHits) + (len >= lenTarget ? 1 : 0));
+      const regScore = diffLv >= 4
+        ? Math.min(5, 2 + Math.min(3, keigoHits))
+        : Math.min(5, 2 + Math.min(3, politeHits));
+      total = Math.min(96, Math.max(45, Math.round(((taskScore + gramScore + rangeScore + regScore) / 20) * 100)));
+      level = diffLv >= 5 && total >= 82 ? "C1" : diffLv >= 4 && total >= 78 ? "B2" : total >= 72 ? "B1" : "A2";
+      dims = [
+        { nameZh: "內容構成與任務達成", score: taskScore, commentZh: `篇幅 ${len} 字，段落資訊${len >= lenTarget ? "充實" : "可再補充細節"}。` },
+        { nameZh: "文法與助詞準確度", score: gramScore, commentZh: "基本句型與標點完整。" },
+        { nameZh: "語彙與表達多樣性", score: rangeScore, commentZh: `偵測到 ${connectorHits} 次論理或書信接續表現。` },
+        { nameZh: "文體與敬語適切度", score: regScore, commentZh: diffLv >= 4 ? `偵測到 ${keigoHits} 處商務敬語表現。` : `偵測到 ${politeHits} 處丁寧表現。` }
+      ];
+      strengths = `已依 Lv.${diffLv} 改編題目完成 ${len} 字日語作答，具備基本構成與文體意識。`;
+      improvements = `（訪客模式本地評估）${diffLv >= 4 && keigoHits < 2 ? "建議多運用社外緩衝語（恐れ入りますが）與謙讓語（いたします／申し上げます）。" : "可再核對前後文體一致性與細節條件。"} 登入銘傳大學帳號並啟動後端即可由 AI 教授逐句添削。`;
+      feedbackJa = `課題の趣旨に沿って丁寧に書けています。敬語や接続表現の使い分けをさらに磨くと、より説得力のある日本語になります。`;
+      corrected = p.modelExampleJa || submission;
+    }
+
+    return {
+      totalScore: total,
+      estimatedLevel: level,
+      dimensions: dims,
+      strengthsZh: strengths,
+      improvementsZh: improvements,
+      feedbackJa,
+      correctedExampleJa: corrected,
+      source: "訪客本地體驗評估"
+    };
+  }
+
+  async function requestCreativePrompt() {
+    if (!state.currentUser) {
+      alert("請先登入銘傳大學帳號或使用訪客模式再開始演習。");
+      return;
+    }
+    const errEl = document.getElementById("studioPromptError");
+    errEl.hidden = true;
+    const btn = document.getElementById("generateCreativePromptBtn");
+    btn.disabled = true;
+
+    const modeTitle = getStudioModeLabel(studioState.mode);
+    const useGuestLocal = isGuestUser() || !fb.auth?.currentUser;
+
+    showLoading(
+      useGuestLocal ? `正在準備${modeTitle}體驗題目…` : `AI 正在生成${modeTitle}新題目…`,
+      studioState.mode === "writing"
+        ? `正在準備 ${STUDIO_DIFF_LABELS[studioState.difficulty]} 的標準範例與改編新情境…`
+        : "正在構思全新主題、季語與參考示範作品…",
+      35
+    );
+
+    try {
+      let promptObj;
+      if (useGuestLocal) {
+        await sleep(320);
+        promptObj = pickGuestCreativePrompt(studioState.mode, studioState.difficulty);
+      } else {
+        const data = await callBackendAPI("/api/ai/creative-prompt", {
+          mode: studioState.mode,
+          difficulty: studioState.difficulty,
+          previousTopics: studioState.recentTopics.slice(-8),
+          nonce: String(Date.now())
+        });
+        const p = data.promptData || {};
+        promptObj = {
+          ...p,
+          mode: studioState.mode,
+          difficulty: studioState.difficulty,
+          source: data.source || "AI"
+        };
+      }
+      updateLoading("題目生成完成，正在排版呈現…", 90);
+      studioState.currentPrompt = promptObj;
+      if (promptObj.titleJa || promptObj.titleZh) {
+        studioState.recentTopics.push(promptObj.titleJa || promptObj.titleZh);
+      }
+      renderCreativePrompt(studioState.currentPrompt);
+      document.getElementById("creativeResultCard").hidden = true;
+      document.getElementById("creativeInput").value = "";
+      updateCreativeCharCount();
+      await sleep(160);
+    } catch (err) {
+      errEl.textContent = `AI 出題失敗：${err.message}（請確認後端伺服器已啟動且使用 @me.mcu.edu.tw 帳號登入）`;
+      errEl.hidden = false;
+    } finally {
+      hideLoading();
+      btn.disabled = false;
+    }
+  }
+
+  function renderCreativePrompt(p) {
+    const body = document.getElementById("studioPromptBody");
+    const wGrid = document.getElementById("writingPromptGrid");
+    const pBox = document.getElementById("poetryPromptBox");
+    const editor = document.getElementById("studioEditorCard");
+    const editorTitle = document.getElementById("studioEditorTitle");
+    const inputLabel = document.getElementById("creativeInputLabel");
+    const inputEl = document.getElementById("creativeInput");
+
+    body.hidden = false;
+    editor.hidden = false;
+
+    if (p.mode === "writing") {
+      wGrid.hidden = false;
+      pBox.hidden = true;
+      document.getElementById("wModelTitle").textContent = `${p.titleZh || ""} ${p.titleJa ? `／ ${p.titleJa}` : ""}`;
+      document.getElementById("wModelScenario").textContent = `${p.exampleScenarioZh || ""}（${p.exampleScenarioJa || ""}）`;
+      document.getElementById("wModelText").textContent = p.modelExampleJa || "";
+      document.getElementById("wKeyExprList").innerHTML = (p.keyExpressions || []).map((k) =>
+        `<li><strong lang="ja">${escapeHtml(k.expr || "")}</strong>：${escapeHtml(k.noteZh || "")}</li>`
+      ).join("");
+      document.getElementById("wArrangedTitle").textContent = `請依上方範例結構，完成以下改編情境寫作（${p.cefrRange || ""}）`;
+      document.getElementById("wArrangedJa").textContent = p.arrangedScenarioJa || "";
+      document.getElementById("wArrangedZh").textContent = p.arrangedScenarioZh || "";
+      document.getElementById("wReqList").innerHTML = (p.requirementsZh || []).map((r) =>
+        `<li>${escapeHtml(r)}</li>`
+      ).join("");
+      editorTitle.textContent = `實戰寫作區：${p.levelLabel || STUDIO_DIFF_LABELS[p.difficulty]}`;
+      inputLabel.textContent = "請根據右側「AI 改編新題目」以日語撰寫（請勿直接照抄左側範例）：";
+      inputEl.rows = 8;
+      inputEl.placeholder = p.difficulty >= 4
+        ? "例：\n件名：〇〇のご案内について\n\n株式会社〇〇\n〇〇部 〇〇様\n\nいつも大変お世話になっております。..."
+        : "請在此以日語作答…";
+    } else {
+      wGrid.hidden = true;
+      pBox.hidden = false;
+      const isTanka = p.mode === "tanka";
+      document.getElementById("pKigoTag").textContent = isTanka
+        ? `意象／主題：${p.seasonWord || "自由季節"}`
+        : `指定季語：${p.kigo || "季語"}`;
+      document.getElementById("pRhythmTag").textContent = isTanka ? "5・7・5・7・7（31音）" : "5・7・5（17音）";
+      document.getElementById("pTitle").textContent = `${p.titleZh || ""}（${p.titleJa || ""}）`;
+      document.getElementById("pSceneJa").textContent = isTanka ? (p.themeJa || "") : (p.sceneJa || "");
+      document.getElementById("pThemeZh").textContent = isTanka
+        ? (p.themeZh || "")
+        : `${p.kigoMeaningZh ? `【季語解說】${p.kigoMeaningZh}　` : ""}${p.themeZh || ""}`;
+      document.getElementById("pSampleVerse").textContent = isTanka ? (p.sampleTanka || "") : (p.sampleHaiku || "");
+      document.getElementById("pSampleNote").textContent = p.sampleNoteZh || "";
+      document.getElementById("pTipsList").innerHTML = (p.tipsZh || []).map((tip) =>
+        `<li>${escapeHtml(tip)}</li>`
+      ).join("");
+      editorTitle.textContent = isTanka ? "我的短歌創作（五・七・五・七・七）" : "我的俳句創作（五・七・五）";
+      inputLabel.textContent = isTanka
+        ? "請以日語寫下一首短歌（建議用空白或換行分隔 5・7・5・7・7 五句）："
+        : "請融入指定季語寫下一首俳句（建議用空白或換行分隔 5・7・5 三句）：";
+      inputEl.rows = 4;
+      inputEl.placeholder = isTanka
+        ? "例：白い息 冬の夕暮れ 駅の前 届かぬ言葉 雪に溶けゆく"
+        : "例：初雪や 静かな窓に 息白し";
+    }
+  }
+
+  async function submitCreativeWork() {
+    const p = studioState.currentPrompt;
+    if (!p) {
+      alert("請先點擊「AI 生成新題目」產生本次題目。");
+      return;
+    }
+    const submission = (document.getElementById("creativeInput").value || "").trim();
+    if (!submission) {
+      alert("請先輸入您的日語作品再提交批改。");
+      return;
+    }
+
+    const btn = document.getElementById("submitCreativeBtn");
+    btn.disabled = true;
+    const useGuestLocal = isGuestUser() || !fb.auth?.currentUser;
+    showLoading(
+      useGuestLocal ? "正在進行訪客體驗評分…" : "AI 教授正在批改與添削…",
+      "正在分析日語文法、助詞、敬語／音律並撰寫潤飾示範版…",
+      42
+    );
+
+    try {
+      const promptDetail = p.mode === "writing"
+        ? `${p.arrangedScenarioJa || ""}\n${p.arrangedScenarioZh || ""}`
+        : `${p.themeJa || p.sceneJa || ""}\n${p.themeZh || ""}`;
+      const kigoOrTheme = p.kigo || p.seasonWord || p.levelLabel || "";
+
+      let ev = {};
+      let aiSource = "AI";
+      if (useGuestLocal) {
+        await sleep(360);
+        ev = evaluateGuestCreativeLocally(p, submission);
+        aiSource = ev.source || "訪客本地體驗評估";
+      } else {
+        const data = await callBackendAPI("/api/ai/evaluate-creative", {
+          mode: p.mode,
+          difficulty: p.difficulty || 1,
+          promptTitle: p.titleJa || p.titleZh || "",
+          promptDetail,
+          kigoOrTheme,
+          submission
+        });
+        ev = data.evaluation || {};
+        aiSource = data.source || "AI";
+      }
+      updateLoading(useGuestLocal ? "批改完成，正在保存至本機體驗紀錄…" : "批改完成，正在自動上傳至 Firebase 雲端…", 84);
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const submissionId = `WR-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+      const record = {
+        submissionId,
+        dateStr,
+        createdAt: now.toISOString(),
+        mode: p.mode,
+        difficulty: p.mode === "writing" ? (p.difficulty || 1) : 0,
+        levelLabel: p.mode === "writing" ? (p.levelLabel || STUDIO_DIFF_LABELS[p.difficulty]) : getStudioModeLabel(p.mode),
+        promptTitle: p.titleZh || p.titleJa || getStudioModeLabel(p.mode),
+        promptDetail,
+        kigoOrTheme,
+        modelExampleJa: p.modelExampleJa || p.sampleTanka || p.sampleHaiku || "",
+        submission,
+        totalScore: Math.min(100, Math.max(0, Math.round(Number(ev.totalScore) || 0))),
+        estimatedLevel: ev.estimatedLevel || "B1",
+        dimensions: Array.isArray(ev.dimensions) ? ev.dimensions : [],
+        strengthsZh: ev.strengthsZh || "",
+        improvementsZh: ev.improvementsZh || "",
+        feedbackJa: ev.feedbackJa || "",
+        correctedExampleJa: ev.correctedExampleJa || "",
+        aiSource,
+        syncedToCloud: false
+      };
+
+      const users = loadUsers();
+      let cloudOk = false;
+      if (state.currentUser && users[state.currentUser]) {
+        users[state.currentUser].creativeHistory = users[state.currentUser].creativeHistory || [];
+        users[state.currentUser].creativeHistory.unshift(record);
+        saveUsers(users);
+        cloudOk = await syncCreativeToFirestore(users[state.currentUser], record);
+        record.syncedToCloud = cloudOk;
+        updateWritingDifficultyBadges(users[state.currentUser].creativeHistory);
+        renderCreativeHistoryTable(users[state.currentUser].creativeHistory);
+      }
+
+      updateLoading("完成！", 100);
+      await sleep(160);
+      renderCreativeEvaluationCard(record);
+      document.getElementById("creativeResultCard").scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (err) {
+      alert(`AI 批改失敗：${err.message}`);
+    } finally {
+      hideLoading();
+      btn.disabled = false;
+    }
+  }
+
+  function renderCreativeEvaluationCard(rec) {
+    const card = document.getElementById("creativeResultCard");
+    card.hidden = false;
+    document.getElementById("creativeResTitle").textContent = `${rec.levelLabel} — ${rec.promptTitle}`;
+    document.getElementById("creativeResMeta").textContent = `提交時間：${rec.dateStr} ｜ 編號：${rec.submissionId}`;
+    document.getElementById("creativeResScore").textContent = `${rec.totalScore} 分 ｜ ${rec.estimatedLevel}`;
+    document.getElementById("creativeResDims").innerHTML = (rec.dimensions || []).map((d) => `
+      <div class="rubric-score-card">
+        <strong>${escapeHtml(d.nameZh || "")}</strong>
+        <div class="rs-val">${Number(d.score) || 0} / 5</div>
+        <p class="muted" style="font-size:0.78rem; margin-top:0.25rem;">${escapeHtml(d.commentZh || "")}</p>
+      </div>
+    `).join("");
+    document.getElementById("creativeResStrength").textContent = rec.strengthsZh || "—";
+    document.getElementById("creativeResImprove").textContent = rec.improvementsZh || "—";
+    document.getElementById("creativeResJa").textContent = rec.feedbackJa || "—";
+    document.getElementById("creativeResCorrected").textContent = rec.correctedExampleJa || "—";
+    document.getElementById("creativeCloudSyncNote").innerHTML = isGuestUser()
+      ? `<span class="muted">訪客體驗模式：此紀錄僅保存於本機瀏覽器，不會上傳至正式班級雲端資料庫。</span>`
+      : rec.syncedToCloud
+        ? `<span class="status-ok">✔ 已自動上傳至 Firebase 雲端資料庫（教師可即時查閱成效）</span>`
+        : `⏳ 已存於本機（登入並開啟 Firebase 規則後將自動同步雲端）`;
+  }
+
+  function renderCreativeHistoryTable(list) {
+    const tbody = document.getElementById("creativeHistoryBody");
+    if (!tbody) return;
+    if (!list || !list.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="muted">尚無短歌・俳句或寫作演習紀錄，完成後會自動保存並上傳雲端。</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = list.map((rec, idx) => `<tr>
+      <td>${escapeHtml(rec.dateStr || "")}</td>
+      <td>${escapeHtml(getStudioModeLabel(rec.mode))}</td>
+      <td>${rec.mode === "writing" ? `Lv.${rec.difficulty}` : "創作遊戲"}</td>
+      <td>${escapeHtml(rec.promptTitle || "")}</td>
+      <td><strong>${rec.totalScore ?? "—"} 分</strong> <span class="level-tag-sm">${escapeHtml(rec.estimatedLevel || "—")}</span></td>
+      <td>${rec.syncedToCloud ? `<span class="status-ok">✔ 雲端＋本地</span>` : `<span class="muted">⏳ 待同步</span>`}</td>
+      <td><button type="button" class="btn btn-outline btn-sm creative-view-btn" data-cidx="${idx}">檢視批改</button></td>
+    </tr>`).join("");
+
+    tbody.querySelectorAll(".creative-view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const hit = list[Number(btn.dataset.cidx)];
+        if (hit) {
+          renderCreativeEvaluationCard(hit);
+          document.getElementById("creativeResultCard").scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      });
+    });
+  }
+
+  function bindCreativeStudioEvents() {
+    document.querySelectorAll(".studio-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        studioState.mode = tab.dataset.studioMode;
+        studioState.currentPrompt = null;
+        document.querySelectorAll(".studio-tab").forEach((b) => {
+          const active = b === tab;
+          b.classList.toggle("active", active);
+          b.setAttribute("aria-selected", String(active));
+        });
+        document.getElementById("studioPromptBody").hidden = true;
+        document.getElementById("studioEditorCard").hidden = true;
+        document.getElementById("creativeResultCard").hidden = true;
+        document.getElementById("studioPromptError").hidden = true;
+        updateStudioHeaderUI();
+      });
+    });
+
+    document.querySelectorAll(".diff-step").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        studioState.difficulty = Number(btn.dataset.diff) || 1;
+        studioState.currentPrompt = null;
+        document.querySelectorAll(".diff-step").forEach((b) => b.classList.toggle("active", b === btn));
+        document.getElementById("studioPromptBody").hidden = true;
+        document.getElementById("studioEditorCard").hidden = true;
+        document.getElementById("creativeResultCard").hidden = true;
+        updateStudioHeaderUI();
+      });
+    });
+
+    const genBtn = document.getElementById("generateCreativePromptBtn");
+    if (genBtn) genBtn.addEventListener("click", requestCreativePrompt);
+
+    const nextBtn = document.getElementById("nextCreativePromptBtn");
+    if (nextBtn) nextBtn.addEventListener("click", requestCreativePrompt);
+
+    const inputEl = document.getElementById("creativeInput");
+    if (inputEl) inputEl.addEventListener("input", updateCreativeCharCount);
+
+    const clearBtn = document.getElementById("clearCreativeInputBtn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        document.getElementById("creativeInput").value = "";
+        updateCreativeCharCount();
+      });
+    }
+
+    const submitBtn = document.getElementById("submitCreativeBtn");
+    if (submitBtn) submitBtn.addEventListener("click", submitCreativeWork);
+
+    updateStudioHeaderUI();
   }
 
   document.addEventListener("DOMContentLoaded", init);

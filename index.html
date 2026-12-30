@@ -1,26 +1,39 @@
 <!DOCTYPE html>
 <!--
   檔案名稱：index.html
-  版本：Prototype v2.0（正式評量增強版）
   說明：
-  1. HTML5 標準規定 DOCTYPE 固定為 <!DOCTYPE html>。
-  2. 語系由 <html> 標籤的 lang 屬性控制（預設 zh-TW，切換為日語時由 JS 動態改為 ja）。
-  3. 支援「本地學生帳號」與「Google 學校信箱登入（GIS OAuth）」，並可串接 Gemini API 進行：
-     - 日語口說 Can-Do 即時評分（含 Web Speech API 語音轉寫 + MediaRecorder 錄音重播）
-     - 每次測驗亂序抽題，並支援透過 Gemini 動態生成最新日語題目
-  4. 內建「教師管理檢視畫面」，可查看班級 A1–C2 分佈、個別學生報告與口說紀錄、匯出研究用 CSV。
+  1. 語系由 <html> 標籤的 lang 屬性控制（預設 zh-TW，切換為日語時由 JS 動態改為 ja）。
+  2. 銘傳大學信箱驗證（@me.mcu.edu.tw / @mail.mcu.edu.tw）登入，成績自動保存至個人帳號與雲端 Firestore。
+  3. 筆試由 60 題校正核心題庫與教師審核雲端題庫亂序抽題，口說支援錄音轉寫與 AI Can-Do 四維度評分。
+  4. 教師管理後台已獨立至 teacher.html。
 -->
 <html lang="zh-TW">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="pageTitle">CEFR 日語能力正式診斷與教學研究平台 | 日本語CEFRガイド＆実測</title>
-  <meta name="description" content="CEFR 歐洲語言共同參考架構完整介紹、日語筆試＋口說 Can-Do 實測、Gemini AI 評分串接與教師管理檢視平台。">
-  <link rel="stylesheet" href="style.css?v=3.1">
+  <meta name="description" content="CEFR 歐洲語言共同參考架構完整介紹、日語筆試＋口說 Can-Do 實測、AI 口說評分與雲端教學研究平台。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=7.0">
   <!-- Google Identity Services (GIS)：僅在有網路且設定 Client ID 時啟用，離線不影響頁面運作 -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
+  <!-- ==================== 大學教育機構頂部工具列 ==================== -->
+  <div class="univ-topbar no-print">
+    <div class="container univ-topbar-inner">
+      <span class="univ-topbar-org">銘傳大學 應用日語教學研究系統 ｜ CEFR / CEFR-J 日語能力診斷與寫作演習平台</span>
+      <div class="univ-topbar-links">
+        <a href="https://www.coe.int/lang-cefr" target="_blank" rel="noopener noreferrer">CEFR 官網 ↗</a>
+        <a href="http://www.cefr-j.org/" target="_blank" rel="noopener noreferrer">CEFR-J 官網 ↗</a>
+        <a href="https://www.jfstandard.jpf.go.jp/" target="_blank" rel="noopener noreferrer">JF Standard ↗</a>
+        <a href="teacher.html" class="topbar-teacher-link">教師管理後台 ↗</a>
+      </div>
+    </div>
+  </div>
+
   <!-- ==================== 頂部導覽列 ==================== -->
   <header class="site-header">
     <div class="container header-inner">
@@ -28,15 +41,16 @@
         <span class="brand-mark">CEFR</span>
         <span class="brand-text">
           <strong data-i18n="brandTitle">日本語 CEFR 導覽與實測</strong>
-          <small data-i18n="brandSubtitle">日語教育研究用・v2.0 正式評量版</small>
+          <small data-i18n="brandSubtitle">日語教育研究用・正式評量平台</small>
         </span>
       </a>
 
       <nav class="main-nav" aria-label="主要導覽">
-        <a href="#origin" data-i18n="navOrigin">由來與演變</a>
-        <a href="#steps" data-i18n="navSteps">完整認識步驟</a>
-        <a href="#levels" data-i18n="navLevels">A1–C2 級別表</a>
-        <a href="#assessment" data-i18n="navTest">登入與綜合實測</a>
+        <a href="#origin" data-i18n="navOrigin">由來與官網</a>
+        <a href="#steps" data-i18n="navSteps">認識步驟</a>
+        <a href="#levels" data-i18n="navLevels">A1–C2 指標</a>
+        <a href="#assessment" data-i18n="navTest">綜合實測</a>
+        <a href="#writing-studio" data-i18n="navStudio">短歌・俳句・寫作</a>
       </nav>
 
       <div class="header-actions">
@@ -53,50 +67,113 @@
   </header>
 
   <main>
-    <!-- ==================== 1. 首頁主視覺 Hero ==================== -->
+    <!-- ==================== 1. 首頁教育機構主視覺與課程入口 ==================== -->
     <section id="hero" class="hero-section">
-      <div class="container hero-grid">
-        <div class="hero-content">
-          <span class="eyebrow" data-i18n="heroEyebrow">Common European Framework of Reference for Languages</span>
-          <h1 data-i18n="heroTitle">從零認識 CEFR，進行更貼近正式標準的日語綜合實測</h1>
-          <p class="hero-desc" data-i18n="heroDesc">
-            本平台專為日語學習者與日文研究所教學研究設計：結合 CEFR 歷史脈絡、四步驟導覽、亂序筆試題庫、日語「口說 Can-Do」語音評量（支援 Gemini AI 評分）、改良版加權細分級演算法（如 B1.1 / B1.2），以及完整的教師管理檢視介面。
-          </p>
-          <div class="hero-cta">
-            <a href="#origin" class="btn btn-primary" data-i18n="heroBtnLearn">開始認識 CEFR</a>
-            <a href="#assessment" class="btn btn-outline" data-i18n="heroBtnTest">登入並參加綜合實測</a>
+      <div class="container">
+        <div class="hero-grid">
+          <div class="hero-content">
+            <span class="eyebrow" data-i18n="heroEyebrow">Common European Framework of Reference for Languages</span>
+            <h1 data-i18n="heroTitle">從零認識 CEFR，進行更貼近正式標準的日語綜合實測</h1>
+            <p class="hero-desc" data-i18n="heroDesc">
+              本平台專為日語學習者與日文研究所教學研究設計：整合歐洲理事會 CEFR 與日本 CEFR-J／JF Standard 官方基準、60 題校正核心題庫筆試、語音限定日語「口說 Can-Do」實測，以及 AI 互動短歌・俳句創作與段階式商業書信寫作演習。
+            </p>
+            <div class="hero-cta">
+              <a href="#assessment" class="btn btn-primary" data-i18n="heroBtnTest">登入並參加綜合實測</a>
+              <a href="#writing-studio" class="btn btn-outline" data-i18n="heroBtnStudio">短歌・俳句・日語寫作演習</a>
+              <a href="#origin" class="btn btn-ghost" data-i18n="heroBtnLearn">CEFR 架構與官網導覽</a>
+            </div>
+            <p class="privacy-note" data-i18n="heroPrivacy">
+              ※ 本平台採銘傳大學信箱驗證（@me.mcu.edu.tw / @mail.mcu.edu.tw）；測驗與寫作成績將自動保存至您的個人帳號並同步雲端，供學習進度追蹤與教師檢視成效。
+            </p>
           </div>
-          <p class="privacy-note" data-i18n="heroPrivacy">
-            ※ 學生基本資料與成績預設僅儲存於本機瀏覽器（localStorage）；僅在主動啟用 Gemini 評分或 AI 出題時，會透過使用者設定的 API 金鑰呼叫 Google Gemini 服務。
-          </p>
+
+          <aside class="hero-card" aria-label="CEFR 級別一覽摘要">
+            <div class="hero-card-header">
+              <span data-i18n="heroCardBadge">六大能力階梯（含細分級）</span>
+              <span class="jp-tag">A1.1 → C2</span>
+            </div>
+            <ul class="mini-ladder">
+              <li class="ladder-c2"><strong>C2</strong><span data-i18n="miniC2">精通・學術與高階母語級運用</span></li>
+              <li class="ladder-c1"><strong>C1</strong><span data-i18n="miniC1">流利・精準表達複雜專業議題</span></li>
+              <li class="ladder-b2"><strong>B2</strong><span data-i18n="miniB2">中高級・流暢討論抽象與專業主題</span></li>
+              <li class="ladder-b1"><strong>B1</strong><span data-i18n="miniB1">中級・獨立處理生活與工作情境</span></li>
+              <li class="ladder-a2"><strong>A2</strong><span data-i18n="miniA2">初級・簡單日常對話與資訊交換</span></li>
+              <li class="ladder-a1"><strong>A1</strong><span data-i18n="miniA1">入門・基礎問候與自我介紹</span></li>
+            </ul>
+          </aside>
         </div>
 
-        <aside class="hero-card" aria-label="CEFR 級別一覽摘要">
-          <div class="hero-card-header">
-            <span data-i18n="heroCardBadge">六大能力階梯（含細分級）</span>
-            <span class="jp-tag">A1.1 → C2</span>
-          </div>
-          <ul class="mini-ladder">
-            <li class="ladder-c2"><strong>C2</strong><span data-i18n="miniC2">精通・學術與高階母語級運用</span></li>
-            <li class="ladder-c1"><strong>C1</strong><span data-i18n="miniC1">流利・精準表達複雜專業議題</span></li>
-            <li class="ladder-b2"><strong>B2</strong><span data-i18n="miniB2">中高級・流暢討論抽象與專業主題</span></li>
-            <li class="ladder-b1"><strong>B1</strong><span data-i18n="miniB1">中級・獨立處理生活與工作情境</span></li>
-            <li class="ladder-a2"><strong>A2</strong><span data-i18n="miniA2">初級・簡單日常對話與資訊交換</span></li>
-            <li class="ladder-a1"><strong>A1</strong><span data-i18n="miniA1">入門・基礎問候與自我介紹</span></li>
-          </ul>
-        </aside>
+        <!-- 大學教育網站式 4 欄課程與模組快速目錄 -->
+        <nav class="portal-directory" aria-label="學習與評量模組目錄">
+          <a href="#origin" class="portal-dir-item">
+            <span class="dir-num">01</span>
+            <div>
+              <strong>CEFR / CEFR-J 官方架構</strong>
+              <span>歐洲理事會、CEFR-J 與 JF 標準導覽</span>
+            </div>
+          </a>
+          <a href="#levels" class="portal-dir-item">
+            <span class="dir-num">02</span>
+            <div>
+              <strong>A1–C2 Can-Do 指標表</strong>
+              <span>日語能力細目與 JLPT 參考對照</span>
+            </div>
+          </a>
+          <a href="#assessment" class="portal-dir-item">
+            <span class="dir-num">03</span>
+            <div>
+              <strong>筆試＋語音口說實測</strong>
+              <span>亂序分層筆試與純語音 Can-Do 評量</span>
+            </div>
+          </a>
+          <a href="#writing-studio" class="portal-dir-item">
+            <span class="dir-num">04</span>
+            <div>
+              <strong>短歌・俳句與商業書信寫作</strong>
+              <span>AI 每次新題、範例改編批改與雲端存檔</span>
+            </div>
+          </a>
+        </nav>
       </div>
     </section>
 
-    <!-- ==================== 2. CEFR 由來與發展歷程 ==================== -->
+    <!-- ==================== 2. CEFR 由來與官方權威網站導覽 ==================== -->
     <section id="origin" class="section">
       <div class="container">
         <div class="section-header">
-          <span class="section-tag" data-i18n="originTag">PART 01 · ORIGIN &amp; HISTORY</span>
-          <h2 data-i18n="originTitle">CEFR 的由來與日本日語教育的接軌</h2>
+          <span class="section-tag" data-i18n="originTag">PART 01 · ORIGIN &amp; OFFICIAL RESOURCES</span>
+          <h2 data-i18n="originTitle">CEFR 的由來、官方權威網站與日本日語教育接軌</h2>
           <p data-i18n="originSubtitle">
-            CEFR 不只是一套分級標準，更是推動「跨語言透明比較」與「以溝通行動為核心」的教育哲學。
+            CEFR 不只是一套分級標準，更是推動「跨語言透明比較」與「以溝通行動為核心」的教育哲學。下方同時彙整歐洲理事會 CEFR 與日本 CEFR-J／JF 標準官方入口，方便查閱第一手文獻。
           </p>
+        </div>
+
+        <!-- 官方網站權威連結列 -->
+        <div class="official-links-grid" aria-label="CEFR 與日本官方標準網站">
+          <a href="https://www.coe.int/lang-cefr" target="_blank" rel="noopener noreferrer" class="official-link-card">
+            <span class="official-badge">OFFICIAL · EUROPE</span>
+            <h3>Council of Europe — CEFR 官方網站 ↗</h3>
+            <p>歐洲理事會（Council of Europe）CEFR 原典入口，提供 2001 原始架構、2020 Companion Volume 增補版與全球通用 Can-Do 描述子。</p>
+            <span class="official-url">www.coe.int/lang-cefr</span>
+          </a>
+          <a href="http://www.cefr-j.org/" target="_blank" rel="noopener noreferrer" class="official-link-card">
+            <span class="official-badge">OFFICIAL · JAPAN</span>
+            <h3>CEFR-J 官方專案網站（東京外國語大學） ↗</h3>
+            <p>由東京外國語大學投野由紀夫教授團隊建構，針對日本與東亞學習者將基礎級細分（Pre-A1、A1.1–B2.2）之官方框架、語彙與文法資源。</p>
+            <span class="official-url">www.cefr-j.org</span>
+          </a>
+          <a href="https://www.jfstandard.jpf.go.jp/" target="_blank" rel="noopener noreferrer" class="official-link-card">
+            <span class="official-badge">OFFICIAL · JPF</span>
+            <h3>JF 日本語教育スタンダード（國際交流基金） ↗</h3>
+            <p>國際交流基金依 CEFR 理念研發的日語教學與評量標準，提供「JF Can-Do」檢索系統與《まるごと》教材能力樹。</p>
+            <span class="official-url">www.jfstandard.jpf.go.jp</span>
+          </a>
+          <a href="https://www.bunka.go.jp/koho_hodo_oshirase/hodohappyo/93463101.html" target="_blank" rel="noopener noreferrer" class="official-link-card">
+            <span class="official-badge">OFFICIAL · BUNKACHO</span>
+            <h3>日本文化廳「日本語教育の参照枠」 ↗</h3>
+            <p>日本政府文化審議會發布之官方日語能力參照基準，確立日本國內外日語教育全面接軌 CEFR 六階段與「行動中心」評量原則。</p>
+            <span class="official-url">www.bunka.go.jp</span>
+          </a>
         </div>
 
         <div class="timeline" id="originTimeline"></div>
@@ -146,14 +223,14 @@
       </div>
     </section>
 
-    <!-- ==================== 5. 登入（Google / 本地）與綜合實測 ==================== -->
+    <!-- ==================== 5. 學生登入與綜合實測 ==================== -->
     <section id="assessment" class="section section-tinted">
       <div class="container">
         <div class="section-header">
-          <span class="section-tag" data-i18n="assessTag">PART 04 · AUTH, GEMINI &amp; CEFR ASSESSMENT</span>
-          <h2 data-i18n="assessTitle">學生登入（學校 Gmail / 本地帳號）&amp; 日語筆試＋口說 Can-Do 實測</h2>
+          <span class="section-tag" data-i18n="assessTag">PART 04 · STUDENT AUTH &amp; CEFR ASSESSMENT</span>
+          <h2 data-i18n="assessTitle">銘傳大學學生登入 &amp; 日語筆試＋口說 Can-Do 實測</h2>
           <p data-i18n="assessSubtitle">
-            支援 Google 學校帳號登入與 Gemini AI 串接（口說 Can-Do 評分、動態亂序出題），亦可直接以本地離線帳號進行測驗。
+            請使用銘傳大學 @me.mcu.edu.tw 或 @mail.mcu.edu.tw 帳號透過 Google 或 Email 登入；筆試自 60 題校正核心題庫與教師審核雲端題庫亂序抽題，口說則由 AI 依 CEFR Can-Do 四維度量表評分並自動存檔。
           </p>
         </div>
 
@@ -166,8 +243,8 @@
               <a href="teacher.html" class="auth-tab" style="text-align: center; display: flex; align-items: center; justify-content: center;">教師入口 ↗</a>
             </div>
 
-            <!-- 連線狀態 -->
-            <p id="firebaseStatusBadge" class="gemini-status offline" style="margin-bottom: 1rem;">Firebase：初始化中…</p>
+            <!-- 連線狀態（隱藏，不暴露內部系統資訊給學生） -->
+            <p id="firebaseStatusBadge" class="gemini-status offline" hidden></p>
 
             <!-- 學生登入面板（Google 登入 & Email 登入） -->
             <div id="loginPanel" class="auth-form">
@@ -180,7 +257,7 @@
               <form id="loginForm">
                 <div class="form-group">
                   <label for="loginUsername">電子郵件（Email）</label>
-                  <input type="email" id="loginUsername" required autocomplete="email" placeholder="例：student@school.edu.tw">
+                  <input type="text" id="loginUsername" required autocomplete="username" placeholder="例：student@me.mcu.edu.tw">
                 </div>
                 <div class="form-group">
                   <label for="loginPassword">密碼</label>
@@ -188,8 +265,8 @@
                 </div>
                 <p id="loginError" class="form-error" role="alert" hidden></p>
                 <p id="loginInfo" class="gemini-status online" hidden style="margin-bottom: 0.75rem;"></p>
-                <button type="submit" class="btn btn-primary btn-full">Email 登入並前往測驗</button>
-                <button type="button" id="resetPasswordBtn" class="btn btn-ghost btn-sm btn-full" style="margin-top: 0.5rem;">忘記密碼？寄送重設信</button>
+                <button type="submit" class="btn btn-primary btn-full">登入並前往測驗</button>
+                <button type="button" id="resetPasswordBtn" class="btn btn-ghost btn-sm btn-full" style="margin-top: 0.55rem;">忘記密碼？寄送重設信</button>
               </form>
             </div>
 
@@ -197,7 +274,7 @@
             <form id="registerForm" class="auth-form" hidden>
               <div class="form-group">
                 <label for="regUsername">電子郵件（Email）</label>
-                <input type="email" id="regUsername" required autocomplete="email" placeholder="例：m1130101@school.edu.tw">
+                <input type="email" id="regUsername" required autocomplete="email" placeholder="例：student@me.mcu.edu.tw">
               </div>
               <div class="form-group">
                 <label for="regDisplayName">姓名 / 暱稱</label>
@@ -224,16 +301,16 @@
             <div id="googleSignInBtnContainer" hidden></div>
           </div>
 
-          <!-- 右側：學校信箱規定與後端 AI 狀態（API Key 僅保存於後端伺服器，不暴露於前端） -->
+          <!-- 右側：測驗使用說明 -->
           <aside class="card auth-info-card">
-            <h3>學校信箱規定與 AI 評量說明</h3>
+            <h3>測驗帳號與施測說明</h3>
             <ul class="check-list">
-              <li><strong>限定學校帳號登入</strong>：本系統<strong>僅限 <code>@me.mcu.edu.tw</code> 或 <code>@mail.mcu.edu.tw</code></strong> 銘傳大學信箱登入與測驗（其他網域將自動登出阻擋）。</li>
-              <li><strong>金鑰安全保護</strong>：Gemma 4 AI API Key 完全隱藏並保存於後端伺服器 <code>.env</code>，學生端網頁不存放任何金鑰。</li>
-              <li><strong>雙重存檔機制</strong>：每位 MCU 學生之測驗紀錄同時保存於本機與 Firebase Firestore 雲端資料庫。</li>
+              <li><strong>學校帳號限定</strong>：請使用 <strong><code>@me.mcu.edu.tw</code></strong> 或 <strong><code>@mail.mcu.edu.tw</code></strong> 銘傳大學信箱登入。</li>
+              <li><strong>完整能力評量</strong>：包含 18 題亂序日語筆試與日語口說 Can-Do 實測，交卷後立即產生細分級診斷報告。</li>
+              <li><strong>成績自動保存</strong>：完成測驗後成績將自動記錄於您的個人帳號，跨裝置登入皆可查閱歷史進度。</li>
             </ul>
 
-            <p id="geminiStatusBadge" class="gemini-status offline" style="margin-bottom: 1rem;">後端 AI 服務：尚未連線（將自動使用本地 Can-Do 評估器）</p>
+            <p id="geminiStatusBadge" class="gemini-status offline" hidden></p>
 
             <hr class="soft-divider">
 
@@ -247,7 +324,7 @@
                 <strong id="statRecordCount" class="stat-value">0</strong>
               </div>
             </div>
-            <div class="info-actions">
+            <div class="info-actions" hidden>
               <button type="button" id="exportCsvAuthBtn" class="btn btn-ghost btn-sm" data-i18n="btnExportCsv">匯出本機所有學生紀錄 (CSV)</button>
             </div>
           </aside>
@@ -265,8 +342,9 @@
               </div>
             </div>
             <div class="student-actions">
-              <span id="dashGeminiPill" class="badge badge-skill">AI: 離線模式</span>
-              <button type="button" id="exportCsvDashBtn" class="btn btn-outline btn-sm" data-i18n="btnExportCsv">匯出紀錄 (CSV)</button>
+              <span id="dashGeminiPill" class="badge badge-skill" hidden></span>
+              <a href="teacher.html" id="adminPortalQuickBtn" class="btn btn-accent btn-sm" hidden>進入控制介面 ↗</a>
+              <button type="button" id="exportCsvDashBtn" class="btn btn-outline btn-sm" hidden data-i18n="btnExportCsv">匯出紀錄 (CSV)</button>
               <button type="button" id="logoutBtn" class="btn btn-ghost btn-sm" data-i18n="btnLogout">登出帳號</button>
             </div>
           </div>
@@ -275,7 +353,7 @@
           <div id="quizIntroBox" class="card quiz-intro-card no-print">
             <h3 data-i18n="quizIntroTitle">日語 CEFR 正式綜合實測（筆試亂序 + 口說 Can-Do）</h3>
             <p data-i18n="quizIntroDesc">
-              本實測包含兩大部分：(1) 筆試受容評量（每次測驗皆進行亂序抽題與選項洗牌，並可選擇由 Gemini 動態生成新題）；(2) 日語口說 Can-Do 產出評量（可錄音、即時語音轉寫，並依 CEFR 4 項 Can-Do 指標給分）。兩者合併後計算出正式風格的細分級報告。
+              本實測包含兩大部分：(1) 筆試受容評量（每次測驗皆自 60 題校正核心題庫與教師審核雲端題庫進行亂序抽題與選項洗牌）；(2) 日語口說 Can-Do 產出評量（支援錄音、即時語音轉寫，並由 AI 依 CEFR 4 項 Can-Do 指標評分）。兩者合併後自動存檔並產出正式風格的細分級報告。
             </p>
 
             <div class="quiz-options-config">
@@ -345,6 +423,7 @@
             <div class="recorder-controls">
               <button type="button" id="startRecordBtn" class="btn btn-accent" data-i18n="btnStartRecord">開始錄音並即時轉寫日語</button>
               <button type="button" id="stopRecordBtn" class="btn btn-outline" disabled data-i18n="btnStopRecord">停止錄音</button>
+              <button type="button" id="clearSpeakingTranscriptBtn" class="btn btn-ghost btn-sm">清除重錄</button>
               <span id="recordingTimer" class="record-timer">00:00</span>
               <span id="speechSupportNote" class="muted"></span>
             </div>
@@ -352,8 +431,8 @@
             <audio id="speakingAudioPreview" controls hidden style="width: 100%; margin-bottom: 1rem;"></audio>
 
             <div class="form-group">
-              <label for="speakingTranscript" data-i18n="labelTranscript">日語口說轉寫內容（系統會自動辨識填入，您也可手動修正或直接輸入）</label>
-              <textarea id="speakingTranscript" rows="5" lang="ja" placeholder="例：私が日本語を勉強している理由は、日本の文化や言語教育に興味があるからです。将来は…"></textarea>
+              <label for="speakingTranscript" data-i18n="labelTranscript">日語口說語音轉寫結果（禁止手動編輯，僅限使用麥克風語音轉文字）</label>
+              <textarea id="speakingTranscript" class="voice-only-textarea" rows="5" lang="ja" readonly placeholder="請點擊上方「開始錄音並即時轉寫日語」，直接開口說日語。為確保口說評量真實性，此欄位鎖定無法手動輸入或貼上；若辨識有誤可點「清除重錄」。"></textarea>
             </div>
 
             <!-- Can-Do 四維度說明 -->
@@ -435,7 +514,7 @@
             <div id="speakingResultSection" class="speaking-result-section" hidden>
               <div class="speaking-result-head">
                 <h4 data-i18n="speakingResultTitle">日語口說 Can-Do 四維度評分明細</h4>
-                <span id="speakingEvalMethodBadge" class="badge badge-source">Gemini AI 評分</span>
+                <span id="speakingEvalMethodBadge" class="badge badge-source">AI 口說 Can-Do 評分</span>
               </div>
               <div id="speakingRubricScores" class="rubric-score-grid"></div>
               <div class="speaking-feedback-box">
@@ -451,12 +530,12 @@
             </div>
           </div>
 
-          <!-- 歷史測驗紀錄表格（本地＋Firebase 雲端雙重保存） -->
+          <!-- 歷史測驗紀錄表格（自動雲端＋本機保存，學生無須手動上傳） -->
           <div class="card history-card no-print">
             <div class="history-header">
-              <h3 data-i18n="historyTitle">個人歷史測驗紀錄（本地＋Firebase 雲端雙重保存）</h3>
+              <h3 data-i18n="historyTitle">個人歷史測驗紀錄</h3>
               <div class="student-actions">
-                <button type="button" id="syncMyHistoryBtn" class="btn btn-outline btn-sm">同步 / 上傳至 Firebase</button>
+                <button type="button" id="syncMyHistoryBtn" class="btn btn-outline btn-sm" hidden>同步 / 上傳至 Firebase</button>
                 <button type="button" id="clearMyHistoryBtn" class="btn btn-ghost btn-sm" data-i18n="btnClearHistory">清除個人紀錄</button>
               </div>
             </div>
@@ -480,13 +559,215 @@
       </div>
     </section>
 
+    <!-- ==================== 6. 日語小遊戲（短歌・俳句）＆段階式寫作演習 ==================== -->
+    <section id="writing-studio" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-tag" data-i18n="studioTag">PART 05 · JAPANESE CREATIVE &amp; WRITING STUDIO</span>
+          <h2 data-i18n="studioTitle">日語表現演習：短歌・俳句小遊戲 &amp; 段階式日語／商業書信寫作</h2>
+          <p data-i18n="studioSubtitle">
+            由 AI 每次即時生成不重複題目並提供專業批改與添削示範：從趣味的「短歌（5・7・5・7・7）」與「俳句（5・7・5）」切入，進階至「先看範例 → AI 改編新題 → 實戰寫作」五階段訓練（一般日常短文一路晉級至正式商業書信）。完成後自動上傳至雲端資料庫供教師查閱學習成效。
+          </p>
+        </div>
+
+        <!-- 未登入提示卡 -->
+        <div id="studioLoginGate" class="card studio-gate-card">
+          <h3>請先登入銘傳大學帳號以啟用日語創作與寫作演習</h3>
+          <p class="muted">本演習室採帳號驗證機制，請使用銘傳大學 <code>@me.mcu.edu.tw</code> 或 <code>@mail.mcu.edu.tw</code> 帳號登入後即可開始練習並自動保存學習紀錄。</p>
+          <div style="margin-top: 1.15rem;">
+            <a href="#assessment" class="btn btn-primary">前往上方登入帳號 ↑</a>
+          </div>
+        </div>
+
+        <!-- 已登入：創作與寫作工作台 -->
+        <div id="studioWorkspace" hidden>
+          <!-- 模式切換頁籤 -->
+          <div class="studio-tabs" role="tablist" aria-label="日語創作與寫作模式">
+            <button type="button" class="studio-tab active" data-studio-mode="writing" role="tab" aria-selected="true">
+              <span class="studio-tab-kicker">WRITING · Lv.1→Lv.5</span>
+              <strong>段階式日語與商業書信寫作</strong>
+            </button>
+            <button type="button" class="studio-tab" data-studio-mode="tanka" role="tab" aria-selected="false">
+              <span class="studio-tab-kicker">GAME · 5-7-5-7-7</span>
+              <strong>短歌創作小遊戲</strong>
+            </button>
+            <button type="button" class="studio-tab" data-studio-mode="haiku" role="tab" aria-selected="false">
+              <span class="studio-tab-kicker">GAME · 5-7-5</span>
+              <strong>俳句與季語小遊戲</strong>
+            </button>
+          </div>
+
+          <!-- 寫作模式專屬：五階段由淺入深難度階梯 -->
+          <div id="writingDifficultyBar" class="difficulty-ladder" aria-label="寫作難度階梯">
+            <button type="button" class="diff-step active" data-diff="1">
+              <span class="diff-lv">Lv.1</span>
+              <strong>入門・日常短文</strong>
+              <small>A1–A2 基本丁寧體</small>
+            </button>
+            <button type="button" class="diff-step" data-diff="2">
+              <span class="diff-lv">Lv.2</span>
+              <strong>生活與校園書信</strong>
+              <small>A2–B1 請假／邀請信</small>
+            </button>
+            <button type="button" class="diff-step" data-diff="3">
+              <span class="diff-lv">Lv.3</span>
+              <strong>意見與論理短文</strong>
+              <small>B1–B2 立場與論證</small>
+            </button>
+            <button type="button" class="diff-step" data-diff="4">
+              <span class="diff-lv">Lv.4</span>
+              <strong>商務基礎メール</strong>
+              <small>B2 預約・致謝・敬語</small>
+            </button>
+            <button type="button" class="diff-step" data-diff="5">
+              <span class="diff-lv">Lv.5</span>
+              <strong>正式商業書信</strong>
+              <small>C1–C2 致歉・交涉書簡</small>
+            </button>
+          </div>
+
+          <!-- 題目生成操作列 -->
+          <div class="card studio-prompt-card">
+            <div class="studio-bar-head">
+              <div>
+                <span id="studioModeBadge" class="badge badge-level">Lv.1 入門・日常短文</span>
+                <h3 id="studioHeadline" style="margin: 0.45rem 0 0.2rem;">請點擊右側按鈕，由 AI 為您生成本次專屬範例與改編題目</h3>
+                <p id="studioSubhint" class="muted">每次點擊都會產生不同情境與題目，避免重複練習。</p>
+              </div>
+              <div class="student-actions">
+                <button type="button" id="generateCreativePromptBtn" class="btn btn-primary">AI 生成新題目</button>
+              </div>
+            </div>
+
+            <p id="studioPromptError" class="form-error" role="alert" hidden style="margin-top: 1rem;"></p>
+
+            <!-- AI 生成的題目顯示區（依模式動態切換） -->
+            <div id="studioPromptBody" hidden style="margin-top: 1.4rem;">
+              <!-- 寫作模式：兩段式（先範例 → 再 AI 改編題） -->
+              <div id="writingPromptGrid" class="writing-two-stage" hidden>
+                <div class="stage-panel stage-model">
+                  <div class="stage-label">STEP 01 · モデル例文（先觀察範例結構與敬語）</div>
+                  <h4 id="wModelTitle"></h4>
+                  <p id="wModelScenario" class="muted"></p>
+                  <pre id="wModelText" class="model-jp-box" lang="ja"></pre>
+                  <div class="key-expr-wrap">
+                    <strong>重點句型與敬語拆解</strong>
+                    <ul id="wKeyExprList" class="check-list" style="margin-top: 0.45rem; margin-bottom: 0;"></ul>
+                  </div>
+                </div>
+                <div class="stage-panel stage-arranged">
+                  <div class="stage-label stage-label-accent">STEP 02 · AI アレンジ新題目（換情境實戰改寫）</div>
+                  <h4 id="wArrangedTitle"></h4>
+                  <p id="wArrangedJa" class="arranged-jp" lang="ja"></p>
+                  <p id="wArrangedZh" class="muted"></p>
+                  <div class="req-box">
+                    <strong>作答條件</strong>
+                    <ul id="wReqList" class="check-list" style="margin-top: 0.4rem; margin-bottom: 0;"></ul>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 短歌 / 俳句模式顯示區 -->
+              <div id="poetryPromptBox" class="poetry-prompt-panel" hidden>
+                <div class="poetry-meta-row">
+                  <span id="pKigoTag" class="jlpt-pill">季語／主題</span>
+                  <span id="pRhythmTag" class="badge badge-skill">5・7・5・7・7（31音）</span>
+                </div>
+                <h4 id="pTitle" style="margin: 0.65rem 0 0.35rem;"></h4>
+                <p id="pSceneJa" class="quiz-prompt" lang="ja" style="margin-bottom: 0.45rem;"></p>
+                <p id="pThemeZh" class="muted" style="margin-bottom: 0.9rem;"></p>
+                <div class="poetry-sample-box">
+                  <span class="stage-label">參考示範作品</span>
+                  <p id="pSampleVerse" class="poetry-verse-ja" lang="ja"></p>
+                  <p id="pSampleNote" class="muted" style="font-size: 0.85rem;"></p>
+                </div>
+                <ul id="pTipsList" class="check-list" style="margin-top: 0.85rem; margin-bottom: 0;"></ul>
+              </div>
+            </div>
+          </div>
+
+          <!-- 學生作答區 -->
+          <div id="studioEditorCard" class="card studio-editor-card" hidden>
+            <div class="history-header" style="margin-bottom: 0.75rem;">
+              <h3 id="studioEditorTitle">我的日語創作與作答區</h3>
+              <span id="creativeCharCount" class="badge badge-skill">目前 0 字</span>
+            </div>
+            <div class="form-group">
+              <label for="creativeInput" id="creativeInputLabel">請以日語輸入您的作品（短歌／俳句建議用空白或換行區隔句讀）</label>
+              <textarea id="creativeInput" rows="7" lang="ja" placeholder="請在此撰寫日語作品…"></textarea>
+            </div>
+            <div class="quiz-nav-row">
+              <button type="button" id="clearCreativeInputBtn" class="btn btn-ghost btn-sm">清空內容</button>
+              <button type="button" id="submitCreativeBtn" class="btn btn-primary btn-lg">提交 AI 批改並自動存檔</button>
+            </div>
+          </div>
+
+          <!-- AI 批改與添削報告卡 -->
+          <div id="creativeResultCard" class="card formal-report" hidden>
+            <div class="report-certificate-head">
+              <div>
+                <span class="section-tag">AI WRITING &amp; POETRY EVALUATION</span>
+                <h3 id="creativeResTitle">AI 日語表現評分與添削報告</h3>
+                <p id="creativeResMeta" class="muted"></p>
+              </div>
+              <div class="report-id-box">
+                <span>綜合評分 / 推估等級</span>
+                <strong id="creativeResScore">85 分 ｜ B1</strong>
+              </div>
+            </div>
+
+            <div id="creativeResDims" class="rubric-score-grid"></div>
+
+            <div class="speaking-feedback-box" style="margin-bottom: 1rem;">
+              <p><strong>表現亮點：</strong><span id="creativeResStrength"></span></p>
+              <p style="margin-top: 0.5rem;"><strong>具體修正建議：</strong><span id="creativeResImprove"></span></p>
+              <p class="muted" style="margin-top: 0.5rem;"><strong>日本語総評：</strong><span id="creativeResJa" lang="ja"></span></p>
+            </div>
+
+            <div class="stage-panel stage-model" style="margin-bottom: 1rem;">
+              <div class="stage-label stage-label-accent">AI 添削示範版（保留原意之自然日語潤飾）</div>
+              <pre id="creativeResCorrected" class="model-jp-box" lang="ja"></pre>
+            </div>
+
+            <div class="quiz-nav-row">
+              <span id="creativeCloudSyncNote" class="muted"></span>
+              <button type="button" id="nextCreativePromptBtn" class="btn btn-primary">挑戰下一題（AI 再出新題）→</button>
+            </div>
+          </div>
+
+          <!-- 個人寫作與創作歷史紀錄 -->
+          <div class="card history-card no-print">
+            <div class="history-header">
+              <h3>個人創作與寫作演習紀錄（自動上傳雲端）</h3>
+            </div>
+            <div class="table-wrap">
+              <table class="history-table">
+                <thead>
+                  <tr>
+                    <th>提交時間</th>
+                    <th>演習類別</th>
+                    <th>難度</th>
+                    <th>題目標題</th>
+                    <th>AI 評分 / 等級</th>
+                    <th>雲端同步</th>
+                    <th>檢視</th>
+                  </tr>
+                </thead>
+                <tbody id="creativeHistoryBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- ==================== 頁尾 ==================== -->
   <footer class="site-footer no-print">
     <div class="container footer-inner">
       <p data-i18n="footerText">
-        CEFR 日語正式診斷與教學研究平台（Prototype v2.0）｜HTML5 + CSS3 + Vanilla JavaScript｜支援 Google / Gemini 串接與教師管理。
+        CEFR 日語正式診斷與教學研究平台｜銘傳大學應用日語教學研究系統｜支援雲端自動存檔與 AI 口說 Can-Do 評量。
       </p>
       <p class="footer-ref" data-i18n="footerRef">
         參考基準：Council of Europe CEFR (2001 / 2020 Companion Volume)、国際交流基金 JF日本語教育スタンダード、文化庁「日本語教育の参照枠」。
@@ -512,7 +793,7 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" defer></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
   <script src="firebase-config.js?v=4.0" defer></script>
-  <script src="question-bank.js?v=4.0" defer></script>
-  <script src="app.js?v=4.0" defer></script>
+  <script src="question-bank.js?v=4.1" defer></script>
+  <script src="app.js?v=7.2" defer></script>
 </body>
 </html>

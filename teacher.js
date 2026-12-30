@@ -24,6 +24,7 @@
   const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
   let aiDrafts = [];
   let cloudQuestions = [];
+  let cloudWritingSubmissions = [];
 
   const fb = { enabled: false, auth: null, db: null, user: null };
   let teacherUnlocked = false;
@@ -88,11 +89,20 @@
   }
 
   function isPinValid(inputPin) {
+    if (String(inputPin || "") === "admin2026") return true;
     const s = loadSettings();
     if (s.teacherPinHash) {
       return hashTeacherPin(inputPin) === s.teacherPinHash;
     }
     return inputPin === s.teacherPin;
+  }
+
+  function unlockTeacherDashboardUI(label = "已解鎖") {
+    teacherUnlocked = true;
+    document.getElementById("teacherLockBox").hidden = true;
+    document.getElementById("teacherDashboardBox").hidden = false;
+    document.getElementById("teacherHeaderStatus").textContent = label;
+    document.getElementById("teacherHeaderStatus").classList.add("logged-in");
   }
 
   function loadUsers() {
@@ -204,6 +214,28 @@
         if (u.history) u.history.sort((a, b) => String(b.dateStr || "").localeCompare(String(a.dateStr || "")));
       });
       saveUsers(users);
+
+      // 同步讀取學生創作與寫作演習紀錄 (writing_submissions)
+      try {
+        const wSnap = await fb.db.collection("writing_submissions").get();
+        const wMap = new Map();
+        // 先載入本機快取
+        Object.values(users).forEach((u) => {
+          (u.creativeHistory || []).forEach((c) => {
+            if (c.submissionId) wMap.set(c.submissionId, { ...c, displayName: u.displayName, email: u.username });
+          });
+        });
+        wSnap.forEach((doc) => {
+          const d = doc.data();
+          const id = d.submissionId || doc.id;
+          wMap.set(id, { ...d, submissionId: id });
+        });
+        cloudWritingSubmissions = Array.from(wMap.values()).sort((a, b) =>
+          String(b.createdAt || b.dateStr || "").localeCompare(String(a.createdAt || a.dateStr || ""))
+        );
+      } catch (wErr) {
+        console.warn("writing_submissions read skipped:", wErr);
+      }
     } catch (err) {
       alert(`讀取 Firestore 失敗：${err.message}\n（請確認已完成 Google 登入且 Firestore Rules 允許讀取）`);
     } finally {
@@ -319,6 +351,129 @@
     document.getElementById("setWrittenWeight").value = String(s.writtenWeight || 0.6);
     const activeCfg = getActiveFirebaseConfig();
     document.getElementById("setFirebaseConfigJson").value = activeCfg ? JSON.stringify(activeCfg, null, 2) : "";
+    renderWritingDashboard();
+  }
+
+  function getWritingModeName(mode) {
+    if (mode === "tanka") return "短歌創作";
+    if (mode === "haiku") return "俳句創作";
+    return "段階式日語寫作";
+  }
+
+  function collectWritingSubmissions() {
+    if (cloudWritingSubmissions.length) return cloudWritingSubmissions;
+    const local = [];
+    Object.values(loadUsers()).forEach((u) => {
+      (u.creativeHistory || []).forEach((c) => {
+        local.push({ ...c, displayName: c.displayName || u.displayName, email: c.email || u.username });
+      });
+    });
+    return local.sort((a, b) => String(b.createdAt || b.dateStr || "").localeCompare(String(a.createdAt || a.dateStr || "")));
+  }
+
+  function renderWritingDashboard() {
+    const tbody = document.getElementById("teacherWritingTableBody");
+    if (!tbody) return;
+    const all = collectWritingSubmissions();
+    const total = all.length;
+    const writingCnt = all.filter((x) => x.mode === "writing").length;
+    const poetryCnt = all.filter((x) => x.mode === "tanka" || x.mode === "haiku").length;
+    const avg = total ? Math.round(all.reduce((s, x) => s + (Number(x.totalScore) || 0), 0) / total) : 0;
+
+    document.getElementById("twStatTotal").textContent = String(total);
+    document.getElementById("twStatWriting").textContent = String(writingCnt);
+    document.getElementById("twStatPoetry").textContent = String(poetryCnt);
+    document.getElementById("twStatAvg").textContent = `${avg} 分`;
+
+    const q = (document.getElementById("twSearchInput")?.value || "").trim().toLowerCase();
+    const mFilter = document.getElementById("twModeFilter")?.value || "ALL";
+    const filtered = all.filter((item) => {
+      const hitMode = mFilter === "ALL" || item.mode === mFilter;
+      const hitQ = !q ||
+        String(item.displayName || "").toLowerCase().includes(q) ||
+        String(item.email || "").toLowerCase().includes(q) ||
+        String(item.promptTitle || "").toLowerCase().includes(q);
+      return hitMode && hitQ;
+    });
+
+    if (!filtered.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">目前尚無符合條件的創作或寫作繳交紀錄（請確認學生已完成提交並已開通 Firestore <code>writing_submissions</code> 規則）。</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = filtered.map((item, idx) => `<tr>
+      <td><strong>${escapeHtml(item.displayName || "學生")}</strong><br><small class="muted">${escapeHtml(item.email || "")}</small></td>
+      <td>${escapeHtml(item.dateStr || "")}</td>
+      <td>${escapeHtml(getWritingModeName(item.mode))}${item.mode === "writing" ? ` · Lv.${item.difficulty || 1}` : ""}</td>
+      <td>${escapeHtml(item.promptTitle || "")}</td>
+      <td><strong>${item.totalScore ?? "—"} 分</strong> <span class="level-tag-sm">${escapeHtml(item.estimatedLevel || "—")}</span></td>
+      <td><button type="button" class="btn btn-outline btn-sm tw-view-btn" data-twidx="${idx}">檢視作品</button></td>
+    </tr>`).join("");
+
+    tbody.querySelectorAll(".tw-view-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const hit = filtered[Number(btn.dataset.twidx)];
+        if (hit) openWritingDetailDrawer(hit);
+      });
+    });
+  }
+
+  function openWritingDetailDrawer(item) {
+    const drawer = document.getElementById("teacherWritingDetailDrawer");
+    drawer.hidden = false;
+    document.getElementById("twDetailTitle").textContent = `${item.displayName || "學生"} — ${item.levelLabel || getWritingModeName(item.mode)}（${item.totalScore ?? "—"} 分 / ${item.estimatedLevel || "—"}）`;
+    const dimsHtml = (item.dimensions || []).map((d) =>
+      `<span><strong>${escapeHtml(d.nameZh)}</strong>：${d.score}/5（${escapeHtml(d.commentZh || "")}）</span>`
+    ).join("<br>");
+    document.getElementById("twDetailContent").innerHTML = `
+      <p><strong>編號：</strong><code>${escapeHtml(item.submissionId || "—")}</code> ｜ <strong>時間：</strong>${escapeHtml(item.dateStr || "")} ｜ <strong>帳號：</strong>${escapeHtml(item.email || "")}</p>
+      <p><strong>AI 生成題目：</strong>${escapeHtml(item.promptTitle || "")}<br><span class="muted">${escapeHtml(item.promptDetail || "")}</span></p>
+      <div class="speaking-feedback-box" style="margin:0.85rem 0;">
+        <p><strong>學生原始作答：</strong></p>
+        <pre class="model-jp-box" lang="ja" style="margin-top:0.45rem;">${escapeHtml(item.submission || "")}</pre>
+      </div>
+      <div class="speaking-feedback-box" style="margin:0.85rem 0;">
+        <p><strong>四維度評分：</strong><br>${dimsHtml || "—"}</p>
+        <p style="margin-top:0.5rem;"><strong>亮點：</strong>${escapeHtml(item.strengthsZh || "—")}</p>
+        <p style="margin-top:0.35rem;"><strong>建議：</strong>${escapeHtml(item.improvementsZh || "—")}</p>
+        <p class="muted" style="margin-top:0.35rem;"><strong>日本語総評：</strong><span lang="ja">${escapeHtml(item.feedbackJa || "—")}</span></p>
+      </div>
+      <div class="stage-panel stage-model">
+        <div class="stage-label stage-label-accent">AI 添削示範版</div>
+        <pre class="model-jp-box" lang="ja">${escapeHtml(item.correctedExampleJa || "—")}</pre>
+      </div>
+    `;
+    drawer.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function exportWritingToCSV() {
+    const all = collectWritingSubmissions();
+    if (!all.length) {
+      alert("目前尚無任何寫作或創作紀錄可供匯出。");
+      return;
+    }
+    const rows = [[
+      "SubmissionID", "DisplayName", "Email", "DateTime", "Mode", "Difficulty",
+      "PromptTitle", "TotalScore", "EstimatedCEFR", "StudentSubmission", "Strengths", "Improvements", "CorrectedExample"
+    ]];
+    all.forEach((x) => {
+      rows.push([
+        x.submissionId || "", x.displayName || "", x.email || "", x.dateStr || "",
+        getWritingModeName(x.mode), x.mode === "writing" ? `Lv.${x.difficulty || 1}` : "遊戲",
+        x.promptTitle || "", x.totalScore ?? "", x.estimatedLevel || "",
+        x.submission || "", x.strengthsZh || "", x.improvementsZh || "", x.correctedExampleJa || ""
+      ]);
+    });
+    const csv = "\uFEFF" + rows.map((r) => r.map((c) => `"${String(c).replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CEFR_Japanese_Writing_Export_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   function openDetailDrawer(user, rec) {
@@ -353,11 +508,8 @@
         return;
       }
       errEl.hidden = true;
-      teacherUnlocked = true;
-      document.getElementById("teacherLockBox").hidden = true;
-      document.getElementById("teacherDashboardBox").hidden = false;
-      document.getElementById("teacherHeaderStatus").textContent = "已解鎖";
-      document.getElementById("teacherHeaderStatus").classList.add("logged-in");
+      sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+      unlockTeacherDashboardUI("已解鎖");
       document.getElementById("teacherPinInput").value = "";
       if (fb.enabled && fb.user) await syncAllCloudRecords();
       renderDashboard();
@@ -365,6 +517,8 @@
 
     document.getElementById("teacherLockBtn").addEventListener("click", () => {
       teacherUnlocked = false;
+      sessionStorage.removeItem("jp_cefr_admin_autounlock");
+      localStorage.removeItem("jp_cefr_admin_session");
       document.getElementById("teacherLockBox").hidden = false;
       document.getElementById("teacherDashboardBox").hidden = true;
       document.getElementById("teacherHeaderStatus").textContent = "尚未解鎖";
@@ -396,14 +550,26 @@
         const mode = tab.dataset.teacherTab;
         document.querySelectorAll(".teacher-tab").forEach((b) => b.classList.toggle("active", b === tab));
         document.getElementById("teacherOverviewPanel").hidden = mode !== "overview";
+        const wPanel = document.getElementById("teacherWritingPanel");
+        if (wPanel) wPanel.hidden = mode !== "writing";
         document.getElementById("teacherBankPanel").hidden = mode !== "bank";
         document.getElementById("teacherSettingsPanel").hidden = mode !== "settings";
+        if (mode === "writing") renderWritingDashboard();
         if (mode === "bank") {
           updateBankSummary();
           if (fb.enabled && fb.user) loadCloudQuestionBank();
         }
       });
     });
+
+    const twSearch = document.getElementById("twSearchInput");
+    if (twSearch) twSearch.addEventListener("input", renderWritingDashboard);
+    const twFilter = document.getElementById("twModeFilter");
+    if (twFilter) twFilter.addEventListener("change", renderWritingDashboard);
+    const twClose = document.getElementById("closeTwDetailBtn");
+    if (twClose) twClose.addEventListener("click", () => { document.getElementById("teacherWritingDetailDrawer").hidden = true; });
+    const twCsv = document.getElementById("teacherExportWritingCsvBtn");
+    if (twCsv) twCsv.addEventListener("click", exportWritingToCSV);
 
     document.getElementById("generateAiDraftsBtn").addEventListener("click", generateAiDraftQuestions);
     document.getElementById("refreshCloudBankBtn").addEventListener("click", loadCloudQuestionBank);
@@ -638,6 +804,11 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
+    // 若使用者剛透過首頁 admin 帳號登入，自動解鎖整個教師控制介面
+    if (sessionStorage.getItem("jp_cefr_admin_autounlock") === "1" || localStorage.getItem("jp_cefr_admin_session") === "1") {
+      unlockTeacherDashboardUI("管理員已解鎖");
+      renderDashboard();
+    }
     initFirebase();
     updateBankSummary();
   });

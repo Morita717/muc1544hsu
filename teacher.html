@@ -10,14 +10,28 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CEFR 日語教師管理與研究統計後台 | Teacher Portal</title>
-  <link rel="stylesheet" href="style.css?v=3.1">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Shippori+Mincho:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=7.0">
 </head>
 <body>
+  <!-- 大學機構頂部列 -->
+  <div class="univ-topbar no-print">
+    <div class="container univ-topbar-inner">
+      <span class="univ-topbar-org">銘傳大學 應用日語教學研究系統 ｜ 教師管理與研究統計檢視後台</span>
+      <div class="univ-topbar-links">
+        <a href="https://www.coe.int/lang-cefr" target="_blank" rel="noopener noreferrer">CEFR 官網 ↗</a>
+        <a href="http://www.cefr-j.org/" target="_blank" rel="noopener noreferrer">CEFR-J 官網 ↗</a>
+        <a href="index.html">返回學生測驗頁 ↗</a>
+      </div>
+    </div>
+  </div>
   <!-- ==================== 教師後台導覽列 ==================== -->
   <header class="site-header">
     <div class="container header-inner">
       <a href="teacher.html" class="brand">
-        <span class="brand-mark" style="background-color: var(--accent);">ADM</span>
+        <span class="brand-mark" style="border-color: var(--accent); color: var(--accent);">ADM</span>
         <span class="brand-text">
           <strong>CEFR 日語教師管理後台</strong>
           <small>獨立管理網站・雲端 Firestore 同步</small>
@@ -72,6 +86,7 @@
           <div class="teacher-toolbar">
             <div class="teacher-tabs">
               <button type="button" class="teacher-tab active" data-teacher-tab="overview">班級統計與紀錄</button>
+              <button type="button" class="teacher-tab" data-teacher-tab="writing">短歌・俳句・寫作成效</button>
               <button type="button" class="teacher-tab" data-teacher-tab="bank">題庫管理 / AI 草稿審查</button>
               <button type="button" class="teacher-tab" data-teacher-tab="settings">系統 / Firebase 設定</button>
             </div>
@@ -146,7 +161,69 @@
             </div>
           </div>
 
-          <!-- 子頁籤 2：題庫管理與 AI 草稿人工審查 -->
+          <!-- 子頁籤 2：短歌・俳句・段階式寫作成效檢視 -->
+          <div id="teacherWritingPanel" hidden>
+            <div class="teacher-kpi-grid">
+              <div class="card kpi-stat-card">
+                <span>創作／寫作總筆數</span>
+                <strong id="twStatTotal">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>段階寫作筆數</span>
+                <strong id="twStatWriting">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>短歌・俳句筆數</span>
+                <strong id="twStatPoetry">0</strong>
+              </div>
+              <div class="card kpi-stat-card">
+                <span>平均 AI 綜合分</span>
+                <strong id="twStatAvg">0 分</strong>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="history-header" style="margin-bottom: 0.9rem;">
+                <h3>學生短歌・俳句與商業書信寫作繳交清單</h3>
+                <button type="button" id="teacherExportWritingCsvBtn" class="btn btn-outline btn-sm">匯出寫作紀錄 (CSV)</button>
+              </div>
+              <div class="table-filter-row">
+                <input type="search" id="twSearchInput" placeholder="搜尋學生姓名、帳號或題目...">
+                <select id="twModeFilter" aria-label="篩選演習類型">
+                  <option value="ALL">所有演習類型</option>
+                  <option value="writing">段階式日語／商業書信寫作</option>
+                  <option value="tanka">短歌創作 (5-7-5-7-7)</option>
+                  <option value="haiku">俳句創作 (5-7-5)</option>
+                </select>
+              </div>
+
+              <div class="table-wrap">
+                <table class="history-table">
+                  <thead>
+                    <tr>
+                      <th>學生姓名 / 帳號</th>
+                      <th>提交時間</th>
+                      <th>類別 / 難度</th>
+                      <th>AI 生成題目</th>
+                      <th>AI 評分 / 等級</th>
+                      <th>檢視作品與添削</th>
+                    </tr>
+                  </thead>
+                  <tbody id="teacherWritingTableBody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div id="teacherWritingDetailDrawer" class="card teacher-detail-drawer" hidden>
+              <div class="history-header">
+                <h3 id="twDetailTitle">學生作品與 AI 批改詳情</h3>
+                <button type="button" id="closeTwDetailBtn" class="btn btn-ghost btn-sm">關閉</button>
+              </div>
+              <div id="twDetailContent"></div>
+            </div>
+          </div>
+
+          <!-- 子頁籤 3：題庫管理與 AI 草稿人工審查 -->
           <div id="teacherBankPanel" hidden>
             <div class="card" style="margin-bottom: 1.35rem;">
               <div class="history-header">
@@ -237,6 +314,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js" defer></script>
   <script src="firebase-config.js?v=4.0" defer></script>
   <script src="question-bank.js?v=4.1" defer></script>
-  <script src="teacher.js?v=4.4" defer></script>
+  <script src="teacher.js?v=5.1" defer></script>
 </body>
 </html>
