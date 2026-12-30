@@ -38,6 +38,7 @@
   const GUEST_KEY = "guest@mcu.edu.tw";
   const GUEST_PASS = "guest001";
   const ADMIN_KEY = "admin";
+  const ADMIN_EMAILS = ["admin", "liu@me.mcu.edu.tw"];
   const ADMIN_DEFAULT_PASS = "admin2026";
 
   function hashAdminPin(pin) {
@@ -59,7 +60,7 @@
   }
 
   function isAdminUser() {
-    return state.currentUser === ADMIN_KEY;
+    return ADMIN_EMAILS.includes(String(state.currentUser || "").toLowerCase());
   }
 
   const state = {
@@ -973,6 +974,10 @@
         }
         state.currentUser = key;
         localStorage.setItem(STORAGE_KEYS.SESSION, key);
+        if (ADMIN_EMAILS.includes(key)) {
+          sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+          localStorage.setItem("jp_cefr_admin_session", "1");
+        }
         // 背景自動雙向同步：自動上傳本地未同步紀錄，並拉取雲端紀錄合併（學生無須手動按按鈕）
         try {
           const curLocal = (loadUsers()[key]?.history) || [];
@@ -1552,7 +1557,13 @@
     return shuffleArray(selected);
   }
 
-  const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
+  const BACKEND_API_URL = (
+    window.BACKEND_API_URL ||
+    localStorage.getItem("jp_cefr_backend_url_v3") ||
+    ((window.location.port === "8000" && /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(window.location.origin))
+      ? window.location.origin
+      : "http://localhost:8000")
+  ).replace(/\/+$/, "");
   const REQUIRED_AI_DOMAINS = ["me.mcu.edu.tw", "mail.mcu.edu.tw"];
   const REQUIRED_AI_DOMAIN = "me.mcu.edu.tw";
 
@@ -1562,17 +1573,16 @@
   }
 
   function isCurrentUserAllowedForAI() {
-    if (isGuestUser()) return false;
+    if (isGuestUser()) return true;
     const email = (fb.auth?.currentUser?.email || state.currentUser || "").toLowerCase();
     return isAllowedMCUEmail(email);
   }
 
   async function callBackendAPI(path, payload) {
-    if (isGuestUser()) {
-      throw new Error("訪客帳號僅供離線體驗，禁止呼叫後端 AI API。");
-    }
     const headers = { "Content-Type": "application/json" };
-    if (fb.auth && fb.auth.currentUser) {
+    if (isGuestUser()) {
+      headers["Authorization"] = `Guest ${GUEST_KEY}:${GUEST_PASS}`;
+    } else if (fb.auth && fb.auth.currentUser) {
       const idToken = await fb.auth.currentUser.getIdToken();
       headers["Authorization"] = `Bearer ${idToken}`;
     }
@@ -1688,7 +1698,8 @@
         if (e.data.size > 0) state.speaking.chunks.push(e.data);
       };
       recorder.onstop = () => {
-        const blob = new Blob(state.speaking.chunks, { type: "audio/webm" });
+        const mime = recorder.mimeType || "audio/mp4";
+        const blob = new Blob(state.speaking.chunks, { type: mime });
         if (state.speaking.audioUrl) URL.revokeObjectURL(state.speaking.audioUrl);
         state.speaking.audioUrl = URL.createObjectURL(blob);
         const audioEl = document.getElementById("speakingAudioPreview");
@@ -2632,6 +2643,10 @@
         saveUsers(users);
         state.currentUser = key;
         localStorage.setItem(STORAGE_KEYS.SESSION, key);
+        if (ADMIN_EMAILS.includes(key)) {
+          sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+          localStorage.setItem("jp_cefr_admin_session", "1");
+        }
         errEl.hidden = true;
         registerForm.reset();
         resetQuizPanelsToIntro();
@@ -2746,14 +2761,14 @@
       }
     });
 
-    // 訪客體驗登入（僅限透過 guest@mcu.edu.tw 驗證進入；全程離線範例與本地評估，0 Token 消耗、不寫入正式班級雲端）
+    // 訪客體驗登入（透過 guest@mcu.edu.tw / guest001 驗證；可呼叫後端受限流保護的 AI，紀錄僅存本機不寫入正式班級雲端）
     function loginAsGuest(scrollTargetId = "") {
       const users = loadUsers();
       if (!users[GUEST_KEY]) {
         users[GUEST_KEY] = {
           username: GUEST_KEY,
           displayName: "訪客測試帳號 (Guest)",
-          authType: "訪客測試模式（無 AI 額度消耗）",
+          authType: "訪客測試模式（AI 限流保護）",
           background: "1to3",
           createdAt: new Date().toISOString(),
           history: [],
@@ -3327,10 +3342,10 @@
     btn.disabled = true;
 
     const modeTitle = getStudioModeLabel(studioState.mode);
-    const useGuestLocal = isGuestUser() || !fb.auth?.currentUser;
+    const canCallLiveAI = isGuestUser() || Boolean(fb.auth?.currentUser);
 
     showLoading(
-      useGuestLocal ? `正在準備${modeTitle}體驗題目…` : `AI 正在生成${modeTitle}新題目…`,
+      `AI 正在生成${modeTitle}新題目…`,
       studioState.mode === "writing"
         ? `正在準備 ${STUDIO_DIFF_LABELS[studioState.difficulty]} 的標準範例與改編新情境…`
         : "正在構思全新主題、季語與參考示範作品…",
@@ -3339,23 +3354,35 @@
 
     try {
       let promptObj;
-      if (useGuestLocal) {
-        await sleep(320);
-        promptObj = pickGuestCreativePrompt(studioState.mode, studioState.difficulty);
+      if (canCallLiveAI) {
+        try {
+          const data = await callBackendAPI("/api/ai/creative-prompt", {
+            mode: studioState.mode,
+            difficulty: studioState.difficulty,
+            previousTopics: studioState.recentTopics.slice(-8),
+            nonce: String(Date.now())
+          });
+          const p = data.promptData || {};
+          promptObj = {
+            ...p,
+            mode: studioState.mode,
+            difficulty: studioState.difficulty,
+            source: data.source || "AI"
+          };
+        } catch (aiErr) {
+          // 僅當訪客在未啟動本機後端時（例如純靜態 GitHub Pages）平滑退回內建體驗題庫
+          if (isGuestUser() && !String(aiErr.message || "").includes("上限")) {
+            console.warn("Guest live AI unavailable, falling back to local prompt:", aiErr);
+            promptObj = pickGuestCreativePrompt(studioState.mode, studioState.difficulty);
+            errEl.textContent = `（提示：未連線到本機 AI 後端，已暫時切換為內建體驗題目；若要即時 AI 出題請開啟 http://localhost:8000/）`;
+            errEl.hidden = false;
+          } else {
+            throw aiErr;
+          }
+        }
       } else {
-        const data = await callBackendAPI("/api/ai/creative-prompt", {
-          mode: studioState.mode,
-          difficulty: studioState.difficulty,
-          previousTopics: studioState.recentTopics.slice(-8),
-          nonce: String(Date.now())
-        });
-        const p = data.promptData || {};
-        promptObj = {
-          ...p,
-          mode: studioState.mode,
-          difficulty: studioState.difficulty,
-          source: data.source || "AI"
-        };
+        await sleep(280);
+        promptObj = pickGuestCreativePrompt(studioState.mode, studioState.difficulty);
       }
       updateLoading("題目生成完成，正在排版呈現…", 90);
       studioState.currentPrompt = promptObj;
@@ -3452,9 +3479,9 @@
 
     const btn = document.getElementById("submitCreativeBtn");
     btn.disabled = true;
-    const useGuestLocal = isGuestUser() || !fb.auth?.currentUser;
+    const canCallLiveAI = isGuestUser() || Boolean(fb.auth?.currentUser);
     showLoading(
-      useGuestLocal ? "正在進行訪客體驗評分…" : "AI 教授正在批改與添削…",
+      "AI 教授正在批改與添削…",
       "正在分析日語文法、助詞、敬語／音律並撰寫潤飾示範版…",
       42
     );
@@ -3467,23 +3494,33 @@
 
       let ev = {};
       let aiSource = "AI";
-      if (useGuestLocal) {
-        await sleep(360);
+      if (canCallLiveAI) {
+        try {
+          const data = await callBackendAPI("/api/ai/evaluate-creative", {
+            mode: p.mode,
+            difficulty: p.difficulty || 1,
+            promptTitle: p.titleJa || p.titleZh || "",
+            promptDetail,
+            kigoOrTheme,
+            submission
+          });
+          ev = data.evaluation || {};
+          aiSource = data.source || "AI";
+        } catch (aiErr) {
+          if (isGuestUser() && !String(aiErr.message || "").includes("上限")) {
+            console.warn("Guest live AI eval unavailable, using local fallback:", aiErr);
+            ev = evaluateGuestCreativeLocally(p, submission);
+            aiSource = ev.source || "訪客本地體驗評估";
+          } else {
+            throw aiErr;
+          }
+        }
+      } else {
+        await sleep(320);
         ev = evaluateGuestCreativeLocally(p, submission);
         aiSource = ev.source || "訪客本地體驗評估";
-      } else {
-        const data = await callBackendAPI("/api/ai/evaluate-creative", {
-          mode: p.mode,
-          difficulty: p.difficulty || 1,
-          promptTitle: p.titleJa || p.titleZh || "",
-          promptDetail,
-          kigoOrTheme,
-          submission
-        });
-        ev = data.evaluation || {};
-        aiSource = data.source || "AI";
       }
-      updateLoading(useGuestLocal ? "批改完成，正在保存至本機體驗紀錄…" : "批改完成，正在自動上傳至 Firebase 雲端…", 84);
+      updateLoading(isGuestUser() ? "批改完成，正在保存至本機體驗紀錄…" : "批改完成，正在自動上傳至 Firebase 雲端…", 84);
       const now = new Date();
       const pad = (n) => String(n).padStart(2, "0");
       const dateStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;

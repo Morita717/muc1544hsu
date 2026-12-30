@@ -21,7 +21,13 @@
   const LEVEL_ORDER = ["A1", "A2", "B1", "B2", "C1", "C2"];
   const DIST_KEYS = ["Pre-A1", "A1", "A2", "B1", "B2", "C1", "C2"];
 
-  const BACKEND_API_URL = (window.BACKEND_API_URL || localStorage.getItem("jp_cefr_backend_url_v3") || "http://localhost:8000").replace(/\/+$/, "");
+  const BACKEND_API_URL = (
+    window.BACKEND_API_URL ||
+    localStorage.getItem("jp_cefr_backend_url_v3") ||
+    ((window.location.port === "8000" && /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(window.location.origin))
+      ? window.location.origin
+      : "http://localhost:8000")
+  ).replace(/\/+$/, "");
   let aiDrafts = [];
   let cloudQuestions = [];
   let cloudWritingSubmissions = [];
@@ -169,6 +175,10 @@
         if (user) {
           statusEl.textContent = `✔ Firebase 已連線（專案：${cfg.projectId}）｜目前帳號：${user.email || user.uid}`;
           if (gBtn) gBtn.hidden = true;
+          if (String(user.email || "").toLowerCase() === "liu@me.mcu.edu.tw" && !teacherUnlocked) {
+            sessionStorage.setItem("jp_cefr_admin_autounlock", "1");
+            unlockTeacherDashboardUI("管理員已解鎖");
+          }
           if (teacherUnlocked) {
             await syncAllCloudRecords();
             renderDashboard();
